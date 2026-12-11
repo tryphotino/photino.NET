@@ -5,7 +5,7 @@ trigger:
     - debug
 
 variables:
-    versionprefix: 0.9.0
+    versionprefix: 4.1.0
 
 jobs:
     - job: "BuildPackageAndPublish"
@@ -17,6 +17,13 @@ jobs:
           buildConfiguration: "Debug"
 
       steps:
+          - task: UseDotNet@2
+            displayName: "Use .NET 8 SDK and runtime"
+            inputs:
+                packageType: sdk
+                version: 8.0.x
+                installationPath: $(Agent.ToolsDirectory)/dotnet
+
           - task: UseDotNet@2
             displayName: "Use .NET 9 sdk"
             inputs:
@@ -32,7 +39,9 @@ jobs:
           - task: NuGetAuthenticate@1
             displayName: "NuGet Authenticate"
 
-          #Build and Create NuGet package
+          - script: dotnet test Photino.NET.Tests/Photino.NET.Tests.csproj -c $(buildConfiguration)
+            displayName: Run managed regression tests
+
           - task: CmdLine@2
             displayName: "Build and Create NuGet package"
             inputs:
