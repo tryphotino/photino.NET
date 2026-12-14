@@ -13,16 +13,42 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 		README.md = README.md
 	EndProjectSection
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Photino.NET.Tests", "Photino.NET.Tests\Photino.NET.Tests.csproj", "{FDB378F3-4899-42DC-B42B-C8FC591A65C0}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
+		Debug|x64 = Debug|x64
+		Debug|x86 = Debug|x86
 		Release|Any CPU = Release|Any CPU
+		Release|x64 = Release|x64
+		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Debug|x64.Build.0 = Debug|Any CPU
+		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Debug|x86.Build.0 = Debug|Any CPU
 		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Release|x64.ActiveCfg = Release|Any CPU
+		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Release|x64.Build.0 = Release|Any CPU
+		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Release|x86.ActiveCfg = Release|Any CPU
+		{BB5C5BF0-D891-4005-BEC2-A654FCF02D5B}.Release|x86.Build.0 = Release|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Debug|x64.Build.0 = Debug|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Debug|x86.Build.0 = Debug|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Release|x64.ActiveCfg = Release|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Release|x64.Build.0 = Release|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Release|x86.ActiveCfg = Release|Any CPU
+		{FDB378F3-4899-42DC-B42B-C8FC591A65C0}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

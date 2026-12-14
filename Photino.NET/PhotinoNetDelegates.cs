@@ -218,13 +218,12 @@ public partial class PhotinoWindow
     /// </summary>
     internal byte OnWindowClosing()
     {
-        //C++ handles bool values as a single byte, C# uses 4 bytes
-        byte noClose = 0;
-        var doNotClose = WindowClosing?.Invoke(this, null);
-        if (doNotClose ?? false)
-            noClose = 1;
-
-        return noClose;
+        var handlers = WindowClosing;
+        bool cancel = false;
+        if (handlers != null)
+            foreach (NetClosingDelegate handler in handlers.GetInvocationList())
+                cancel |= handler(this, EventArgs.Empty);
+        return (byte)(cancel ? 1 : 0);
     }
 
     public event EventHandler WindowCreating;
@@ -301,24 +300,23 @@ public partial class PhotinoWindow
         if (handler == null)
             throw new ArgumentException("A handler (method) with a signature matching NetCustomSchemeDelegate must be supplied.");
 
-        scheme = scheme.ToLower();
+        scheme = scheme.ToLowerInvariant();
 
-        if (_nativeInstance == IntPtr.Zero)
-        {
-            if (CustomSchemes.Count > 15 && !CustomSchemes.ContainsKey(scheme))
-                throw new ApplicationException($"No more than 16 custom schemes can be set prior to initialization. Additional handlers can be added after initialization.");
-            else
-            {
-                if (!CustomSchemes.ContainsKey(scheme))
-                    CustomSchemes.Add(scheme, null);
-            }
-        }
+        if (CustomSchemes.TryGetValue(scheme, out var existing))
+            CustomSchemes[scheme] = existing + handler;
         else
         {
-            Photino_AddCustomSchemeName(_nativeInstance, scheme);
-        }
+            if (_nativeInstance == IntPtr.Zero && CustomSchemes.Count >= 16)
+                throw new ApplicationException("No more than 16 custom schemes can be set prior to initialization.");
 
-        CustomSchemes[scheme] += handler;
+            if (_nativeInstance != IntPtr.Zero)
+            {
+                if (IsMacOsPlatform)
+                    throw new InvalidOperationException("Register new URL schemes before creating the macOS window.");
+                Invoke(() => Photino_AddCustomSchemeName(_nativeInstance, scheme));
+            }
+            CustomSchemes.Add(scheme, handler);
+        }
 
         return this;
     }
@@ -344,19 +342,24 @@ public partial class PhotinoWindow
         if (colonPos < 0)
             throw new ApplicationException($"URL: '{url}' does not contain a colon.");
 
-        var scheme = url.Substring(0, colonPos).ToLower();
+        var scheme = url.Substring(0, colonPos).ToLowerInvariant();
 
-        if (!CustomSchemes.ContainsKey(scheme))
+        if (!CustomSchemes.TryGetValue(scheme, out var handlers))
             throw new ApplicationException($"A handler for the custom scheme '{scheme}' has not been registered.");
 
-        var responseStream = CustomSchemes[scheme].Invoke(this, scheme, url, out contentType);
-
+        Stream responseStream = null;
+        contentType = null;
+        foreach (NetCustomSchemeDelegate handler in handlers.GetInvocationList())
+        {
+            responseStream = handler(this, scheme, url, out contentType);
+            if (responseStream != null)
+                break;
+        }
         if (responseStream == null)
         {
-            // Webview should pass through request to normal handlers (e.g., network)
-            // or handle as 404 otherwise
             numBytes = 0;
-            return default;
+            contentType = null;
+            return IntPtr.Zero;
         }
 
         // Read the stream into memory and serve the bytes
@@ -367,9 +370,8 @@ public partial class PhotinoWindow
             responseStream.CopyTo(ms);
 
             numBytes = (int)ms.Position;
-            var buffer = Marshal.AllocHGlobal(numBytes);
+            var buffer = Marshal.AllocCoTaskMem(Math.Max(numBytes, 1));
             Marshal.Copy(ms.GetBuffer(), 0, buffer, numBytes);
-            //_hGlobalToFree.Add(buffer);
             return buffer;
         }
     }

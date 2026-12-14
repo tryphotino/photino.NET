@@ -6,7 +6,7 @@ trigger:
 
 variables:
     major: 4
-    minor: 0
+    minor: 1
     patch: $[counter(variables['minor'], 0)] #this will reset when we bump minor
     buildConfiguration: "Release"
 
@@ -18,13 +18,22 @@ jobs:
 
       steps:
           - task: UseDotNet@2
+            displayName: "Use .NET 8 SDK and runtime"
+            inputs:
+                packageType: sdk
+                version: 8.0.x
+                installationPath: $(Agent.ToolsDirectory)/dotnet
+
+          - task: UseDotNet@2
             displayName: "Use .NET 9 sdk"
             inputs:
                 packageType: sdk
                 version: 9.0.x
                 installationPath: $(Agent.ToolsDirectory)/dotnet
 
-          #Build and Create NuGet package
+          - script: dotnet test Photino.NET.Tests/Photino.NET.Tests.csproj -c $(buildConfiguration)
+            displayName: Run managed regression tests
+
           - task: CmdLine@2
             displayName: "Build and Create NuGet package"
             inputs:

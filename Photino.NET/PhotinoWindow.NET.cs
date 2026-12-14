@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Threading.Tasks;
 
 namespace Photino.NET;
@@ -56,7 +57,10 @@ public partial class PhotinoWindow
     private readonly int _managedThreadId;
 
     //There can only be 1 message loop for all windows.
-    private static bool _messageLoopIsStarted = false;
+    [ThreadStatic] private static bool _messageLoopIsStarted;
+    [ThreadStatic] private static List<PhotinoWindow> _windowsOnThread;
+    private IntPtr _dispatchHandle;
+    private volatile bool _closed;
 
     //READ ONLY PROPERTIES
     /// <summary>
@@ -218,7 +222,7 @@ public partial class PhotinoWindow
                 if (_startupParameters.CenterOnInitialize != value)
                     _startupParameters.CenterOnInitialize = value;
             }
-            else
+            else if (value)
                 Invoke(() => Photino_Center(_nativeInstance));
         }
     }
@@ -565,7 +569,7 @@ public partial class PhotinoWindow
     {
         get
         {
-            if (_nativeInstance == IntPtr.Zero)
+            if (_nativeInstance == IntPtr.Zero || !IsWindowsPlatform)
                 return _startupParameters.NotificationsEnabled;
 
             var enabled = false;
@@ -680,9 +684,10 @@ public partial class PhotinoWindow
             {
                 if (!File.Exists(value))
                 {
-                    var absolutePath = $"{System.AppContext.BaseDirectory}{value}";
+                    var absolutePath = Path.GetFullPath(value, AppContext.BaseDirectory);
                     if (!File.Exists(absolutePath))
                         throw new ArgumentException($"Icon file: {value} does not exist.");
+                    value = absolutePath;
                 }
 
                 _iconFile = value;
@@ -714,7 +719,7 @@ public partial class PhotinoWindow
         }
         set
         {
-            if (Location.X != value.X || Location.Y != value.Y)
+            if (Location != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
                 {
@@ -776,47 +781,26 @@ public partial class PhotinoWindow
         get => new Point(MaxWidth, MaxHeight);
         set
         {
-            if (MaxWidth != value.X || MaxHeight != value.Y)
-            {
-                if (_nativeInstance == IntPtr.Zero)
-                {
-                    _startupParameters.MaxWidth = value.X;
-                    _startupParameters.MaxHeight = value.Y;
-                }
-                else
-                    Invoke(() => Photino_SetMaxSize(_nativeInstance, value.X, value.Y));
-            }
+            if (MaxSize == value)
+                return;
+            if (_nativeInstance != IntPtr.Zero)
+                Invoke(() => Photino_SetMaxSize(_nativeInstance, value.X, value.Y));
+
+            _startupParameters.MaxWidth = value.X;
+            _startupParameters.MaxHeight = value.Y;
         }
     }
 
-    ///<summary>Gets or sets the native window maximum height in pixels.</summary>
-    private int _maxHeight = int.MaxValue;
     public int MaxHeight
     {
-        get => _maxHeight;
-        set
-        {
-            if (_maxHeight != value)
-            {
-                MaxSize = new Point(MaxSize.X, value);
-                _maxHeight = value;
-            }
-        }
+        get => _startupParameters.MaxHeight;
+        set => MaxSize = new Point(MaxWidth, value);
     }
 
-    ///<summary>Gets or sets the native window maximum height in pixels.</summary>
-    private int _maxWidth = int.MaxValue;
     public int MaxWidth
     {
-        get => _maxWidth;
-        set
-        {
-            if (_maxWidth != value)
-            {
-                MaxSize = new Point(value, MaxSize.Y);
-                _maxWidth = value;
-            }
-        }
+        get => _startupParameters.MaxWidth;
+        set => MaxSize = new Point(value, MaxHeight);
     }
 
     /// <summary>
@@ -852,47 +836,26 @@ public partial class PhotinoWindow
         get => new Point(MinWidth, MinHeight);
         set
         {
-            if (MinWidth != value.X || MinHeight != value.Y)
-            {
-                if (_nativeInstance == IntPtr.Zero)
-                {
-                    _startupParameters.MinWidth = value.X;
-                    _startupParameters.MinHeight = value.Y;
-                }
-                else
-                    Invoke(() => Photino_SetMinSize(_nativeInstance, value.X, value.Y));
-            }
+            if (MinSize == value)
+                return;
+            if (_nativeInstance != IntPtr.Zero)
+                Invoke(() => Photino_SetMinSize(_nativeInstance, value.X, value.Y));
+
+            _startupParameters.MinWidth = value.X;
+            _startupParameters.MinHeight = value.Y;
         }
     }
 
-    ///<summary>Gets or sets the native window minimum height in pixels.</summary>
-    private int _minHeight = 0;
     public int MinHeight
     {
-        get => _minHeight;
-        set
-        {
-            if (_minHeight != value)
-            {
-                MinSize = new Point(MinSize.X, value);
-                _minHeight = value;
-            }
-        }
+        get => _startupParameters.MinHeight;
+        set => MinSize = new Point(MinWidth, value);
     }
 
-    ///<summary>Gets or sets the native window minimum height in pixels.</summary>
-    private int _minWidth = 0;
     public int MinWidth
     {
-        get => _minWidth;
-        set
-        {
-            if (_minWidth != value)
-            {
-                MinSize = new Point(value, MinSize.Y);
-                _minWidth = value;
-            }
-        }
+        get => _startupParameters.MinWidth;
+        set => MinSize = new Point(value, MinHeight);
     }
 
     private readonly PhotinoWindow _dotNetParent;
@@ -948,7 +911,7 @@ public partial class PhotinoWindow
         }
         set
         {
-            if (Size.Width != value.Width || Size.Height != value.Height)
+            if (Size != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
                 {
@@ -985,13 +948,12 @@ public partial class PhotinoWindow
         }
         set
         {
-            var ss = _startupParameters.BrowserControlInitParameters;
-            if (string.Compare(ss, value, true) != 0)
+            if (_startupParameters.BrowserControlInitParameters != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
                     _startupParameters.BrowserControlInitParameters = value;
                 else
-                    throw new ApplicationException($"{nameof(ss)} cannot be changed after Photino Window is initialized");
+                    throw new ApplicationException($"{nameof(BrowserControlInitParameters)} cannot be changed after Photino Window is initialized");
             }
         }
     }
@@ -1015,11 +977,10 @@ public partial class PhotinoWindow
         }
         set
         {
-            var ss = _startupParameters.StartString;
-            if (string.Compare(ss, value, true) != 0)
+            if (_startupParameters.StartString != value)
             {
                 if (_nativeInstance != IntPtr.Zero)
-                    throw new ApplicationException($"{nameof(ss)} cannot be changed after Photino Window is initialized");
+                    throw new ApplicationException($"{nameof(StartString)} cannot be changed after Photino Window is initialized");
                 LoadRawString(value);
             }
         }
@@ -1044,11 +1005,10 @@ public partial class PhotinoWindow
         }
         set
         {
-            var su = _startupParameters.StartUrl;
-            if (string.Compare(su, value, true) != 0)
+            if (_startupParameters.StartUrl != value)
             {
                 if (_nativeInstance != IntPtr.Zero)
-                    throw new ApplicationException($"{nameof(su)} cannot be changed after Photino Window is initialized");
+                    throw new ApplicationException($"{nameof(StartUrl)} cannot be changed after Photino Window is initialized");
                 Load(value);
             }
         }
@@ -1131,6 +1091,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ArgumentNullException.ThrowIfNull(value);
             if (Title != value)
             {
                 // Due to Linux/Gtk platform limitations, the window title has to be no more than 31 chars
@@ -1529,11 +1490,35 @@ public partial class PhotinoWindow
     /// <param name="workItem">The delegate encapsulating a method / action to be executed in the UI thread.</param>
     public PhotinoWindow Invoke(Action workItem)
     {
+        ArgumentNullException.ThrowIfNull(workItem);
+        ObjectDisposedException.ThrowIf(_closed, this);
         // If we're already on the UI thread, no need to dispatch
         if (Environment.CurrentManagedThreadId == _managedThreadId)
+        {
+            if (_closed || (IsWindowsPlatform && _nativeInstance != IntPtr.Zero && Photino_getHwnd_win32(_nativeInstance) == IntPtr.Zero))
+                throw new ObjectDisposedException(nameof(PhotinoWindow));
             workItem();
+        }
         else
-            Photino_Invoke(_nativeInstance, workItem.Invoke);
+        {
+            if (_nativeInstance == IntPtr.Zero)
+                throw new InvalidOperationException("The window must be initialized before dispatching to its UI thread.");
+
+            ExceptionDispatchInfo failure = null;
+            void Dispatch()
+            {
+                try { ObjectDisposedException.ThrowIf(_closed, this); workItem(); }
+                catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
+            }
+            if (IsWindowsPlatform)
+            {
+                if (Photino_InvokeWindow_win32_v1(_dispatchHandle, _nativeInstance, Dispatch) == 0)
+                    throw new ObjectDisposedException(nameof(PhotinoWindow));
+            }
+            else
+                Photino_Invoke(_nativeInstance, Dispatch);
+            failure?.Throw();
+        }
         return this;
     }
 
@@ -1551,7 +1536,10 @@ public partial class PhotinoWindow
     {
         Log($".Load({uri})");
         if (_nativeInstance == IntPtr.Zero)
+        {
             _startupParameters.StartUrl = uri.ToString();
+            _startupParameters.StartString = null;
+        }
         else
             Invoke(() => Photino_NavigateToUrl(_nativeInstance, uri.ToString()));
         return this;
@@ -1571,13 +1559,10 @@ public partial class PhotinoWindow
     {
         Log($".Load({path})");
 
-        // ––––––––––––––––––––––
-        // SECURITY RISK!
-        // This needs validation!
-        // ––––––––––––––––––––––
-        // Open a web URL string path
-        if (path.Contains("http://") || path.Contains("https://"))
-            return Load(new Uri(path));
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (Uri.TryCreate(path, UriKind.Absolute, out var url)
+            && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps))
+            return Load(url);
 
         // Open a file resource string path
         string absolutePath = Path.GetFullPath(path);
@@ -1586,7 +1571,7 @@ public partial class PhotinoWindow
         // the app context base directory. Check there too.
         if (File.Exists(absolutePath) == false)
         {
-            absolutePath = $"{System.AppContext.BaseDirectory}/{path}";
+            absolutePath = Path.GetFullPath(path, AppContext.BaseDirectory);
 
             if (File.Exists(absolutePath) == false)
             {
@@ -1611,10 +1596,14 @@ public partial class PhotinoWindow
     /// <param name="content">Raw content (such as HTML)</param>
     public PhotinoWindow LoadRawString(string content)
     {
+        ArgumentNullException.ThrowIfNull(content);
         var shortContent = content.Length > 50 ? string.Concat(content.AsSpan(0, 50), "...") : content;
         Log($".LoadRawString({shortContent})");
         if (_nativeInstance == IntPtr.Zero)
+        {
             _startupParameters.StartString = content;
+            _startupParameters.StartUrl = null;
+        }
         else
             Invoke(() => Photino_NavigateToString(_nativeInstance, content));
         return this;
@@ -1660,44 +1649,15 @@ public partial class PhotinoWindow
         //When window isn't initialized yet, cannot determine screen size.
         if (allowOutsideWorkArea == false && _nativeInstance != IntPtr.Zero)
         {
-            int horizontalWindowEdge = location.X + Width;
-            int verticalWindowEdge = location.Y + Height;
-
-            int horizontalWorkAreaEdge = MainMonitor.WorkArea.Width;
-            int verticalWorkAreaEdge = MainMonitor.WorkArea.Height;
-
-            bool isOutsideHorizontalWorkArea = horizontalWindowEdge > horizontalWorkAreaEdge;
-            bool isOutsideVerticalWorkArea = verticalWindowEdge > verticalWorkAreaEdge;
-
-            var locationInsideWorkArea = new Point(
-                isOutsideHorizontalWorkArea ? horizontalWorkAreaEdge - Width : location.X,
-                isOutsideVerticalWorkArea ? verticalWorkAreaEdge - Height : location.Y
-            );
-
-            location = locationInsideWorkArea;
-        }
-
-        // Bug:
-        // For some reason the vertical position is not handled correctly.
-        // Whenever a positive value is set, the window appears at the
-        // very bottom of the screen and the only visible thing is the
-        // application window title bar. As a workaround we make a
-        // negative value out of the vertical position to "pull" the window up.
-        // Note:
-        // This behavior seems to be a macOS thing. In the Photino.Native
-        // project files it is commented to be expected behavior for macOS.
-        // There is some code trying to mitigate this problem but it might
-        // not work as expected. Further investigation is necessary.
-        // Update:
-        // This behavior seems to have changed with macOS Sonoma.
-        // Therefore we determine the version of macOS and only apply the
-        // workaround for older versions.
-        if (IsMacOsPlatform && MacOsVersion.Major < 23)
-        {
-            var workArea = MainMonitor.WorkArea.Size;
-            location.Y = location.Y >= 0
-                ? location.Y - workArea.Height
-                : location.Y;
+            var monitors = Monitors;
+            if (monitors.Count > 0)
+            {
+                var target = monitors.FirstOrDefault(monitor => monitor.MonitorArea.Contains(location));
+                var area = target.WorkArea.IsEmpty ? monitors[0].WorkArea : target.WorkArea;
+                var size = Size;
+                location.X = Math.Clamp(location.X, area.Left, Math.Max(area.Left, area.Right - size.Width));
+                location.Y = Math.Clamp(location.Y, area.Top, Math.Max(area.Top, area.Bottom - size.Height));
+            }
         }
 
         Location = location;
@@ -2426,7 +2386,11 @@ public partial class PhotinoWindow
     public PhotinoWindow ClearBrowserAutoFill()
     {
         if (IsWindowsPlatform)
+        {
+            if (_nativeInstance == IntPtr.Zero)
+                throw new InvalidOperationException("The window must be initialized before clearing browser autofill.");
             Invoke(() => Photino_ClearBrowserAutoFill(_nativeInstance));
+        }
         else
             Log("ClearBrowserAutoFill is only supported on the Windows platform");
 
@@ -2445,6 +2409,9 @@ public partial class PhotinoWindow
     /// </remarks>
     public void WaitForClose()
     {
+        ObjectDisposedException.ThrowIf(_closed, this);
+        if (_nativeInstance != IntPtr.Zero)
+            throw new InvalidOperationException("This PhotinoWindow already has a native window.");
         //fill in the fixed size array of custom scheme names
         var i = 0;
         foreach (var name in CustomSchemes.Take(16))
@@ -2471,6 +2438,17 @@ public partial class PhotinoWindow
                     Invoke(() => Photino_register_mac());
 
                 Invoke(() => _nativeInstance = Photino_ctor(ref _startupParameters));
+                if (_nativeInstance == IntPtr.Zero)
+                {
+                    if (IsWindowsPlatform)
+                        Marshal.ThrowExceptionForHR(Marshal.GetLastPInvokeError());
+                    throw new InvalidOperationException("Photino.Native rejected the window initialization parameters. Check that the managed and native package versions are compatible.");
+                }
+                if (IsWindowsPlatform)
+                {
+                    _dispatchHandle = Photino_getHwnd_win32(_nativeInstance);
+                    (_windowsOnThread ??= new()).Add(this);
+                }
             }
             catch (Exception ex)
             {
@@ -2481,14 +2459,19 @@ public partial class PhotinoWindow
                 Log($"***\n{ex.Message}\n{ex.StackTrace}\nError #{lastError}");
                 throw new ApplicationException($"Native code exception. Error # {lastError}  See inner exception for details.", ex);
             }
-            OnWindowCreated();
-
             if (!_messageLoopIsStarted)
             {
                 _messageLoopIsStarted = true;
                 try
                 {
-                    Invoke(() => Photino_WaitForExit(_nativeInstance));       //start the message loop. there can only be 1 message loop for all windows.
+                    OnWindowCreated();
+                    if (IsWindowsPlatform)
+                    {
+                        Photino_WaitForExit_win32_v1(_nativeInstance, ReleaseClosedChildren);
+                        Marshal.ThrowExceptionForHR(Photino_GetStartupResult_win32_v1(_nativeInstance));
+                    }
+                    else
+                        Photino_WaitForExit(_nativeInstance);
                 }
                 catch (Exception ex)
                 {
@@ -2499,7 +2482,24 @@ public partial class PhotinoWindow
                     Log($"***\n{ex.Message}\n{ex.StackTrace}\nError #{lastError}");
                     throw new ApplicationException($"Native code exception. Error # {lastError}  See inner exception for details.", ex);
                 }
+                finally
+                {
+                    _messageLoopIsStarted = false;
+                    if (IsWindowsPlatform)
+                    {
+                        var windows = _windowsOnThread;
+                        _windowsOnThread = null;
+                        foreach (var window in windows) window._closed = true;
+                        for (var index = windows.Count - 1; index >= 0; index--)
+                        {
+                            windows[index].ReleaseWindowsInstance();
+                        }
+                    }
+                    GC.KeepAlive(this);
+                }
             }
+            else
+                OnWindowCreated();
         }
         else
         {
@@ -2509,6 +2509,27 @@ public partial class PhotinoWindow
 
             throw new ArgumentException($"Startup Parameters Are Not Valid: {formattedErrors}");
         }
+    }
+
+    private void ReleaseClosedChildren()
+    {
+        for (int i = _windowsOnThread.Count - 1; i >= 0; i--)
+        {
+            var window = _windowsOnThread[i];
+            if (window == this || Photino_getHwnd_win32(window._nativeInstance) != IntPtr.Zero)
+                continue;
+            _windowsOnThread.RemoveAt(i);
+            window.ReleaseWindowsInstance();
+        }
+    }
+
+    private void ReleaseWindowsInstance()
+    {
+        _closed = true;
+        var instance = _nativeInstance;
+        _dispatchHandle = IntPtr.Zero;
+        _nativeInstance = IntPtr.Zero;
+        Photino_dtor(instance);
     }
 
     /// <summary>
@@ -2633,6 +2654,20 @@ public partial class PhotinoWindow
         return await Task.Run(() => ShowOpenFolder(title, defaultPath, multiSelect));
     }
 
+    // Older Photino.Native packages do not export the allocator-matched dialog cleanup functions.
+    private static readonly Lazy<bool> CanFreeDialogResults = new(() =>
+    {
+        try
+        {
+            Photino_FreeDialogString(IntPtr.Zero);
+            return true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return false;
+        }
+    });
+
     /// <summary>
     /// Show an save folder dialog native to the OS.
     /// </summary>
@@ -2648,6 +2683,8 @@ public partial class PhotinoWindow
     /// <returns></returns>
     public string ShowSaveFile(string title = "Save file", string defaultPath = null, (string Name, string[] Extensions)[] filters = null, string defaultFileName = null)
     {
+        if (_nativeInstance == IntPtr.Zero)
+            throw new ApplicationException("The window must be initialized before showing a dialog.");
         defaultPath ??= Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         filters ??= Array.Empty<(string, string[])>();
         defaultFileName ??= string.Empty;
@@ -2657,8 +2694,16 @@ public partial class PhotinoWindow
 
         Invoke(() =>
         {
-            var ptrResult = Photino_ShowSaveFile(_nativeInstance, title, defaultPath, nativeFilters, filters.Length, defaultFileName);
-            result = Marshal.PtrToStringAuto(ptrResult);
+            var ptrResult = Photino_ShowSaveFile(_nativeInstance, title, defaultPath, nativeFilters, nativeFilters.Length, defaultFileName);
+            try
+            {
+                result = Marshal.PtrToStringAuto(ptrResult);
+            }
+            finally
+            {
+                if (ptrResult != IntPtr.Zero && CanFreeDialogResults.Value)
+                    Photino_FreeDialogString(ptrResult);
+            }
         });
 
         return result;
@@ -2695,6 +2740,8 @@ public partial class PhotinoWindow
     /// <returns><see cref="PhotinoDialogResult" /></returns>
     public PhotinoDialogResult ShowMessage(string title, string text, PhotinoDialogButtons buttons = PhotinoDialogButtons.Ok, PhotinoDialogIcon icon = PhotinoDialogIcon.Info)
     {
+        if (_nativeInstance == IntPtr.Zero)
+            throw new ApplicationException("The window must be initialized before showing a dialog.");
         var result = PhotinoDialogResult.Cancel;
         Invoke(() => result = Photino_ShowMessage(_nativeInstance, title, text, buttons, icon));
         return result;
@@ -2711,6 +2758,8 @@ public partial class PhotinoWindow
     /// <returns>Array of paths</returns>
     private string[] ShowOpenDialog(bool foldersOnly, string title, string defaultPath, bool multiSelect, (string Name, string[] Extensions)[] filters)
     {
+        if (_nativeInstance == IntPtr.Zero)
+            throw new ApplicationException("The window must be initialized before showing a dialog.");
         defaultPath ??= Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         filters ??= Array.Empty<(string, string[])>();
 
@@ -2722,14 +2771,18 @@ public partial class PhotinoWindow
             var ptrResults = foldersOnly ?
                 Photino_ShowOpenFolder(_nativeInstance, title, defaultPath, multiSelect, out var resultCount) :
                 Photino_ShowOpenFile(_nativeInstance, title, defaultPath, multiSelect, nativeFilters, nativeFilters.Length, out resultCount);
-            if (resultCount == 0) return;
+            if (ptrResults == IntPtr.Zero) return;
 
-            var ptrArray = new IntPtr[resultCount];
-            results = new string[resultCount];
-            Marshal.Copy(ptrResults, ptrArray, 0, resultCount);
-            for (var i = 0; i < resultCount; i++)
+            try
             {
-                results[i] = Marshal.PtrToStringAuto(ptrArray[i]);
+                results = new string[resultCount];
+                for (var i = 0; i < resultCount; i++)
+                    results[i] = Marshal.PtrToStringAuto(Marshal.ReadIntPtr(ptrResults, i * IntPtr.Size));
+            }
+            finally
+            {
+                if (CanFreeDialogResults.Value)
+                    Photino_FreeDialogResults(ptrResults, resultCount);
             }
         });
 
@@ -2759,7 +2812,7 @@ public partial class PhotinoWindow
         {
             nativeFilters = IsMacOsPlatform ?
                 filters.SelectMany(t => t.Extensions.Select(s => s == "*" ? s : s.TrimStart('*', '.'))).ToArray() :
-                filters.Select(t => $"{t.Name}|{t.Extensions.Select(s => s.StartsWith('.') ? $"*{s}" : !s.StartsWith("*.") ? $"*.{s}" : s).Aggregate((e1, e2) => $"{e1};{e2}")}").ToArray();
+                filters.Select(t => $"{t.Name}|{t.Extensions.Select(s => s == "*" ? "*" : s.StartsWith('.') ? $"*{s}" : !s.StartsWith("*.") ? $"*.{s}" : s).Aggregate((e1, e2) => $"{e1};{e2}")}").ToArray();
         }
         return nativeFilters;
     }

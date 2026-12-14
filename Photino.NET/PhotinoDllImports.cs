@@ -12,11 +12,11 @@ public partial class PhotinoWindow
     //REGISTER
     [LibraryImport(DLL_NAME, SetLastError = true)]
     [UnmanagedCallConv(CallConvs = new Type[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    private static partial IntPtr Photino_register_win32(IntPtr hInstance);
+    private static partial void Photino_register_win32(IntPtr hInstance);
 
     [LibraryImport(DLL_NAME, SetLastError = true)]
     [UnmanagedCallConv(CallConvs = new Type[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
-    private static partial IntPtr Photino_register_mac();
+    private static partial void Photino_register_mac();
 
 
 
@@ -24,7 +24,18 @@ public partial class PhotinoWindow
     //Not useful to use LibraryImport when passing a user-defined type.
     //See https://stackoverflow.com/questions/77770231/libraryimport-the-type-is-not-supported-by-source-generated-p-invokes
     [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, SetLastError = true, CharSet = CharSet.Ansi)] static extern IntPtr Photino_ctor(ref PhotinoNativeParameters parameters);
-    //necessary? - [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)] static extern void Photino_dtor(IntPtr instance);  
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    static extern void Photino_dtor(IntPtr instance);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    static extern void Photino_WaitForExit_win32_v1(IntPtr root, InvokeCallback cleanup);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    static extern int Photino_GetStartupResult_win32_v1(IntPtr instance);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    static extern int Photino_InvokeWindow_win32_v1(IntPtr hwnd, IntPtr instance, InvokeCallback callback);
+
 
 
     [LibraryImport(DLL_NAME, SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
@@ -110,7 +121,7 @@ public partial class PhotinoWindow
     private static partial void Photino_GetPosition(IntPtr instance, out int x, out int y);
 
     [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, SetLastError = true)]
-    private static extern void Photino_GetResizable(IntPtr instance, out bool resizable);
+    private static extern void Photino_GetResizable(IntPtr instance, [MarshalAs(UnmanagedType.I1)] out bool resizable);
 
     [LibraryImport(DLL_NAME, SetLastError = true)]
     [UnmanagedCallConv(CallConvs = new Type[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
@@ -133,10 +144,10 @@ public partial class PhotinoWindow
     private static partial void Photino_GetZoom(IntPtr instance, out int zoom);
 
     [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, SetLastError = true)]
-    private static extern void Photino_GetMaximized(IntPtr instance, out bool maximized);
+    private static extern void Photino_GetMaximized(IntPtr instance, [MarshalAs(UnmanagedType.I1)] out bool maximized);
 
     [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, SetLastError = true)]
-    private static extern void Photino_GetMinimized(IntPtr instance, out bool minimized);
+    private static extern void Photino_GetMinimized(IntPtr instance, [MarshalAs(UnmanagedType.I1)] out bool minimized);
 
 
     //MARSHAL CALLS FROM Non-UI Thread to UI Thread
@@ -267,6 +278,14 @@ public partial class PhotinoWindow
     [LibraryImport(DLL_NAME, SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     [UnmanagedCallConv(CallConvs = new Type[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
     public static partial IntPtr Photino_ShowSaveFile(IntPtr inst, string title, string defaultPath, string[] filters, int filtersCount, string defaultFileName);
+
+    [LibraryImport(DLL_NAME)]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static partial void Photino_FreeDialogString(IntPtr value);
+
+    [LibraryImport(DLL_NAME)]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static partial void Photino_FreeDialogResults(IntPtr values, int count);
 
     [LibraryImport(DLL_NAME, SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     [UnmanagedCallConv(CallConvs = new Type[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
