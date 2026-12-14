@@ -2437,6 +2437,8 @@ public partial class PhotinoWindow
                 else if (IsMacOsPlatform)
                     Invoke(() => Photino_register_mac());
 
+                if (_webObjectCallback != null)
+                    Photino_SetWebObjectHandler_v1(IntPtr.Zero, null); // Check the native ABI before allocating the window.
                 Invoke(() => _nativeInstance = Photino_ctor(ref _startupParameters));
                 if (_nativeInstance == IntPtr.Zero)
                 {
@@ -2444,6 +2446,8 @@ public partial class PhotinoWindow
                         Marshal.ThrowExceptionForHR(Marshal.GetLastPInvokeError());
                     throw new InvalidOperationException("Photino.Native rejected the window initialization parameters. Check that the managed and native package versions are compatible.");
                 }
+                if (_webObjectCallback != null)
+                    Photino_SetWebObjectHandler_v1(_nativeInstance, _webObjectCallback);
                 if (IsWindowsPlatform)
                 {
                     _dispatchHandle = Photino_getHwnd_win32(_nativeInstance);

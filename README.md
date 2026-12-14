@@ -40,3 +40,31 @@ https://www.nuget.org/packages/Photino.NET
 If you want to build this library itself, you will need:
  * Windows 10+, Mac 10.15+, or Linux (Tested with Ubuntu 18.04+)
  * Make sure the Photino.Native Nuget package is added and up to date.
+
+
+## Calling registered .NET objects from JavaScript
+
+Register methods on the window before calling `WaitForClose()`. The registration belongs to that window and to one exact origin (scheme, host, and port). For example, given an application-owned `settings` instance with `LoadTheme()` and `SaveTheme(string)` methods:
+
+```csharp
+var window = new PhotinoWindow();
+window.RegisterWebObject(new Uri("http://localhost:8000/"), "settings", api =>
+{
+    api.Method("loadTheme", settings.LoadTheme);
+    api.Command<string>("saveTheme", settings.SaveTheme);
+});
+window.Load("http://localhost:8000/index.html").WaitForClose();
+```
+
+Serve the packaged `wwwroot/photino-objects.js` alongside your application's web assets. Import it from a module in the top-level page:
+
+```js
+import { app } from "./photino-objects.js";
+
+const theme = await app.settings.loadTheme();
+await app.settings.saveTheme("dark");
+```
+
+Calls return JavaScript promises. Arguments and results are JSON values copied across the bridge. Only registered names are callable. Each handler runs synchronously on the window thread, so keep it short. Use a request DTO for methods with more than two inputs. The optional `JsonSerializerOptions` parameter supports application-specific JSON conventions and source-generated metadata for NativeAOT. A failed or unauthorized call rejects the promise. Pages with an unknown or file origin cannot invoke registered methods.
+
+The bridge uses WebView2 on Windows, the WebKit reply handler on macOS 11+, and WebKitGTK 2.40+ on Linux. Existing string messaging is available alongside object calls.

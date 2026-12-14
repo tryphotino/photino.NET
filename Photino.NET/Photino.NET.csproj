@@ -42,6 +42,9 @@
 	</Target>
 
   <ItemGroup>
+    <Content Include="wwwroot/photino-objects.js" Pack="true" PackagePath="assets/"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="buildTransitive/Photino.NET.targets" Pack="true" PackagePath="buildTransitive/" />
     <InternalsVisibleTo Include="Photino.NET.Tests" />
     <PackageReference Include="Photino.Native" Version="$(PhotinoNativeVersion)" />
   </ItemGroup>
