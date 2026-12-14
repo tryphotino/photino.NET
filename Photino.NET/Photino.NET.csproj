@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
 		<Authors>TryPhotino</Authors>
@@ -42,6 +42,7 @@
 	</Target>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Photino.NET.Tests" />
     <PackageReference Include="Photino.Native" Version="$(PhotinoNativeVersion)" />
   </ItemGroup>
 

@@ -10,6 +10,19 @@ namespace Photino.NET.Tests;
 public class WindowTests
 {
     [TestMethod]
+    [DataRow("https://user:pass@example.com:8443/path?q=1#fragment", "https://example.com:8443/")]
+    [DataRow("app://localhost/index.html", "app://localhost/")]
+    [DataRow("file:///local.html", null)]
+    [DataRow("about:blank", null)]
+    [DataRow("null", null)]
+    [DataRow(null, null)]
+    public void MessageOriginContainsOnlyTheReportedAuthority(string source, string expected)
+    {
+        var args = new PhotinoWebMessageReceivedEventArgs("payload", source);
+        Assert.AreEqual("payload", args.Message);
+        Assert.AreEqual(expected, args.Origin?.AbsoluteUri);
+    }
+    [TestMethod]
     public void IndividualLimitsPreserveTheOtherDimension()
     {
         var window = new PhotinoWindow().SetMaxSize(800, 600).SetMaxHeight(700)

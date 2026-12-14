@@ -2694,7 +2694,7 @@ public partial class PhotinoWindow
 
         Invoke(() =>
         {
-            var ptrResult = Photino_ShowSaveFile(_nativeInstance, title, defaultPath, nativeFilters, nativeFilters.Length, defaultFileName);
+            var ptrResult = NativeShowSaveFile(_nativeInstance, title, defaultPath, nativeFilters, nativeFilters.Length, defaultFileName);
             try
             {
                 result = Marshal.PtrToStringAuto(ptrResult);
@@ -2743,7 +2743,7 @@ public partial class PhotinoWindow
         if (_nativeInstance == IntPtr.Zero)
             throw new ApplicationException("The window must be initialized before showing a dialog.");
         var result = PhotinoDialogResult.Cancel;
-        Invoke(() => result = Photino_ShowMessage(_nativeInstance, title, text, buttons, icon));
+        Invoke(() => result = NativeShowMessage(_nativeInstance, title, text, buttons, icon));
         return result;
     }
 
@@ -2769,8 +2769,8 @@ public partial class PhotinoWindow
         Invoke(() =>
         {
             var ptrResults = foldersOnly ?
-                Photino_ShowOpenFolder(_nativeInstance, title, defaultPath, multiSelect, out var resultCount) :
-                Photino_ShowOpenFile(_nativeInstance, title, defaultPath, multiSelect, nativeFilters, nativeFilters.Length, out resultCount);
+                NativeShowOpenFolder(_nativeInstance, title, defaultPath, multiSelect, out var resultCount) :
+                NativeShowOpenFile(_nativeInstance, title, defaultPath, multiSelect, nativeFilters, nativeFilters.Length, out resultCount);
             if (ptrResults == IntPtr.Zero) return;
 
             try

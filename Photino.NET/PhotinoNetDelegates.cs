@@ -3,6 +3,25 @@ using System.Runtime.InteropServices;
 
 namespace Photino.NET;
 
+/// <summary>A web message and the origin reported by the native webview.</summary>
+public sealed class PhotinoWebMessageReceivedEventArgs : EventArgs
+{
+    internal PhotinoWebMessageReceivedEventArgs(string message, string source)
+    {
+        Message = message;
+        if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && !uri.IsFile && uri.Host.Length > 0)
+            Origin = new Uri(uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped));
+    }
+
+    /// <summary>The message sent by the page.</summary>
+    public string Message { get; }
+
+#nullable enable
+    /// <summary>The sender's scheme, host, and port, or null when the webview cannot establish an origin.</summary>
+    public Uri? Origin { get; }
+#nullable restore
+}
+
 public partial class PhotinoWindow
 {
     //FLUENT EVENT HANDLER REGISTRATION
@@ -169,7 +188,18 @@ public partial class PhotinoWindow
         WindowMinimized?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Raised for a web message. Use WebMessageReceivedWithOrigin when the sender matters.</summary>
     public event EventHandler<string> WebMessageReceived;
+
+    /// <summary>Raised with the native-reported origin, which can be null even when the message is delivered.</summary>
+    public event EventHandler<PhotinoWebMessageReceivedEventArgs> WebMessageReceivedWithOrigin;
+
+    /// <summary>Registers a handler for messages with origin information.</summary>
+    public PhotinoWindow RegisterWebMessageReceivedWithOriginHandler(EventHandler<PhotinoWebMessageReceivedEventArgs> handler)
+    {
+        WebMessageReceivedWithOrigin += handler;
+        return this;
+    }
 
     /// <summary>
     /// Registers user-defined handler methods to receive callbacks from the native window when it sends a message.
@@ -192,6 +222,12 @@ public partial class PhotinoWindow
     /// </summary>
     internal void OnWebMessageReceived(string message)
     {
+        var handler = WebMessageReceivedWithOrigin;
+        if (handler != null)
+        {
+            var source = Marshal.PtrToStringUTF8(Photino_GetCurrentWebMessageSource_v1());
+            handler(this, new PhotinoWebMessageReceivedEventArgs(message, source));
+        }
         WebMessageReceived?.Invoke(this, message);
     }
 
