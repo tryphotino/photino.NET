@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><h1>Photino Android</h1><p id="result">Checking the second origin…</p>
+<script type="module">
+import "/photino-android.js";
+import { app } from "/photino-objects.js";
+window.external.receiveMessage(message => document.querySelector("#result").textContent = message);
+try {
+    await app.settings.load();
+    window.external.sendMessage("foreign accepted");
+} catch (error) {
+    window.external.sendMessage(error.message === "Method unavailable" ? "foreign denied" : String(error));
+}
+</script>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>23</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Photino.NET/PhotinoWebObjectRegistry.cs" Link="PhotinoWebObjectRegistry.cs" />
+    <Compile Include="../Photino.NET/PhotinoWebMessageReceivedEventArgs.cs" Link="PhotinoWebMessageReceivedEventArgs.cs" />
+    <EmbeddedResource Include="../Photino.NET/wwwroot/photino-objects.js" LogicalName="photino-objects.js" />
+  </ItemGroup>
+</Project>

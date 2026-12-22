@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photino Hello World</title>
+<style>
+body { margin: 0; min-height: 100svh; display: grid; place-items: center; background: #102f32; color: white; font: 18px system-ui; }
+main { padding: 2rem; }
+h1 { font-size: 2.8rem; }
+button { background: #b6efca; color: #102f32; border: 0; border-radius: .6rem; padding: .8rem 1.4rem; font: inherit; }
+p { min-height: 3em; }
+</style>
+<main>
+  <h1>Hello, world!</h1>
+  <button id="hello">Say hello from .NET</button>
+  <p id="reply" aria-live="polite"></p>
+</main>
+<script type="module">
+import "/photino-android.js";
+import { app } from "/photino-objects.js";
+document.querySelector("#hello").onclick = async () => {
+    const reply = document.querySelector("#reply");
+    try { reply.textContent = await app.greeting.hello(); }
+    catch (error) { reply.textContent = String(error); }
+};
+</script>
+</html>

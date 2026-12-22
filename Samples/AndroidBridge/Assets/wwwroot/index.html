@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><h1>Photino Android</h1><p id="result">Testing the bridge…</p>
+<script type="module">
+import "/photino-android.js";
+import { app } from "/photino-objects.js";
+try {
+    const echo = new Promise(resolve => window.external.receiveMessage(resolve));
+    window.external.sendMessage("ping ✓");
+    if (await echo !== "pong ✓") throw Error("Unexpected string reply");
+    if (await app.settings.load() !== "dark") throw Error("Unexpected settings result");
+    window.external.sendMessage("trusted passed");
+} catch (error) {
+    document.querySelector("#result").textContent = String(error);
+    window.external.sendMessage(String(error));
+}
+</script>
