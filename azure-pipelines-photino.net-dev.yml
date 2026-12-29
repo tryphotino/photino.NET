@@ -31,6 +31,20 @@ jobs:
                 version: 9.0.x
                 installationPath: $(Agent.ToolsDirectory)/dotnet
 
+          - task: UseDotNet@2
+            displayName: "Use .NET 10 SDK"
+            inputs:
+                packageType: sdk
+                version: 10.0.x
+                installationPath: $(Agent.ToolsDirectory)/dotnet
+
+          - task: UseDotNet@2
+            displayName: "Use .NET 11 SDK"
+            inputs:
+                packageType: sdk
+                version: 11.0.x
+                installationPath: $(Agent.ToolsDirectory)/dotnet
+
           - task: CmdLine@2
             displayName: "Add NuGet source"
             inputs:
