@@ -2,12 +2,10 @@
 # https://docs.microsoft.com/azure/devops/pipelines/languages/dotnet-core
 
 trigger:
-    - manual
+    - master
 
 variables:
-    major: 4
-    minor: 1
-    patch: $[counter(variables['minor'], 0)] #this will reset when we bump minor
+    releaseVersion: 5.0.0-alpha
     buildConfiguration: "Release"
 
 jobs:
@@ -37,7 +35,7 @@ jobs:
           - task: CmdLine@2
             displayName: "Build and Create NuGet package"
             inputs:
-                script: "dotnet pack Photino.NET/Photino.NET.csproj -c $(buildConfiguration) /p:Version=$(major).$(minor).$(patch) /p:PackageVersion=$(major).$(minor).$(patch)"
+                script: "dotnet pack Photino.NET/Photino.NET.csproj -c $(buildConfiguration) /p:Version=$(releaseVersion) /p:PackageVersion=$(releaseVersion)"
           
           # Uploads the NuGet package file to nuget.org
           # Important notes:
@@ -51,6 +49,6 @@ jobs:
             condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/master'))
             inputs:
                 command: push
-                packagesToPush: "Photino.NET/bin/$(buildConfiguration)/*.symbols.nupkg"
+                packagesToPush: "Photino.NET/bin/$(buildConfiguration)/Photino.NET.$(releaseVersion).nupkg"
                 nuGetFeedType: external
                 publishFeedCredentials: "PhotinoNetNuGet"
