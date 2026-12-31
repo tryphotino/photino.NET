@@ -298,8 +298,12 @@ public partial class PhotinoWindow
     /// <summary>
     /// Invokes registered user-defined handler methods when the native window is about to close.
     /// </summary>
+    private volatile bool _closing;
+
     internal byte OnWindowClosing()
     {
+        if (_closing) return 1;
+        _closing = true;
         try
         {
             var handlers = WindowClosing;
@@ -313,6 +317,10 @@ public partial class PhotinoWindow
         {
             ReportCallbackFailure(ex);
             return 1;
+        }
+        finally
+        {
+            _closing = false;
         }
     }
 
@@ -389,7 +397,7 @@ public partial class PhotinoWindow
     /// when the native browser control encounters them.
     /// </summary>
     /// <remarks>
-    /// Only 16 custom schemes can be registered before initialization. Additional handlers can be added after initialization.
+    /// Only 16 custom schemes can be registered before initialization. Windows and macOS require new custom schemes before initialization. Existing schemes can receive additional handlers at runtime.
     /// </remarks>
     /// <returns>
     /// Returns the current <see cref="PhotinoWindow"/> instance.
@@ -418,6 +426,8 @@ public partial class PhotinoWindow
         return this;
     }
 
+    private static bool IsBuiltInWindowsScheme(string scheme) => scheme is "http" or "https" or "file" or "data" or "about" or "blob" or "ws" or "wss" or "ftp";
+
     private void AddSchemeHandler(string scheme, NetCustomSchemeDelegate handler, bool running)
     {
         lock (_schemeLock)
@@ -434,7 +444,8 @@ public partial class PhotinoWindow
 
             if (!running && _customSchemes.Count >= _startupParameters.CustomSchemeNames.Length)
                 throw new ApplicationException("No more than 16 custom schemes can be set prior to initialization.");
-            if (running && IsMacOsPlatform) throw new InvalidOperationException("Register new URL schemes before creating the macOS window.");
+            if (running && (IsMacOsPlatform || (IsWindowsPlatform && !IsBuiltInWindowsScheme(scheme))))
+                throw new InvalidOperationException("Register new custom URL schemes before window creation completes.");
 
             _customSchemes.Add(scheme, handler);
             if (!running) return;

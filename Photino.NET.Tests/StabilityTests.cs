@@ -29,6 +29,62 @@ public class StabilityTests
     }
 
     [TestMethod]
+    public void ClosingRejectsNestedRequestsAndAllowsRetry()
+    {
+        var window = new PhotinoWindow();
+        var calls = 0;
+        byte nested = 0;
+        window.WindowClosing += (_, _) =>
+        {
+            if (++calls != 1) return false;
+            window.Close();
+            nested = window.OnWindowClosing();
+            return true;
+        };
+
+        Assert.AreEqual((byte)1, window.OnWindowClosing());
+        Assert.AreEqual((byte)1, nested);
+        Assert.AreEqual((byte)0, window.OnWindowClosing());
+        Assert.AreEqual(2, calls);
+    }
+
+    [TestMethod]
+    public async Task CancellationWhileQueuedSkipsWork()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var dispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var task = PhotinoWindow.QueueWindowWork(action =>
+        {
+            cancellation.Cancel();
+            action();
+            dispatched.SetResult();
+        }, () => ++calls, cancellation.Token);
+        await dispatched.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(task.IsCanceled);
+        Assert.AreEqual(0, calls);
+    }
+
+    [TestMethod]
+    public async Task DroppedDispatchCompletesWithShutdownError()
+    {
+        var task = PhotinoWindow.QueueWindowWork(_ => { }, () => 42, CancellationToken.None);
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [TestMethod]
+    public async Task CancellationDuringExecutionPreservesResult()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var task = PhotinoWindow.QueueWindowWork(action => action(), () =>
+        {
+            cancellation.Cancel();
+            return 42;
+        }, cancellation.Token);
+        Assert.AreEqual(42, await task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [TestMethod]
     public void CreationRejectsRecursionAndValidatesAfterHandlers()
     {
         var window = new PhotinoWindow();
@@ -153,6 +209,12 @@ public class StabilityTests
         Assert.ThrowsExactly<ArgumentException>(() => PhotinoWindow.GetNativeFilters([("Images", null)]));
         Assert.ThrowsExactly<ArgumentException>(() => PhotinoWindow.GetNativeFilters([("Images", [])]));
         Assert.ThrowsExactly<ArgumentException>(() => PhotinoWindow.GetNativeFilters([("Images", [" "])]));
+        foreach (var invalid in new[] { "a;b", "a|b", "a\0b" })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => PhotinoWindow.GetNativeFilters([(invalid, ["png"])]));
+            Assert.ThrowsExactly<ArgumentException>(() => PhotinoWindow.GetNativeFilters([("Images", [invalid])]));
+        }
+
         Assert.AreEqual(0, PhotinoWindow.GetNativeFilters([]).Length);
         Assert.AreEqual(1, PhotinoWindow.GetNativeFilters([("All", ["*.*"])]).Length);
     }

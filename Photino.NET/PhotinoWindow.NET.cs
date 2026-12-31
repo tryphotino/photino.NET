@@ -2752,13 +2752,18 @@ public partial class PhotinoWindow
     {
         if (_closed) return;
         _windowsOnThread.Remove(this);
+        var failure = IsWindowsPlatform ? Marshal.GetExceptionForHR(Photino_GetStartupResult_win32_v1(_nativeInstance), new IntPtr(-1)) : null;
         ReleaseNativeInstance();
+        if (failure != null) ReportCallbackFailure(failure);
     }
 
     private void ReleaseClosedChildren()
     {
-        for (int i = _windowsOnThread.Count - 1; i >= 0; i--)
+        // A failure handler can open or close other windows during cleanup.
+        if (_windowsOnThread.Count < 2) return;
+        for (var i = _windowsOnThread.Count - 1; i >= 0; i--)
         {
+            if (i >= _windowsOnThread.Count) continue;
             var window = _windowsOnThread[i];
             if (window == this || Photino_getHwnd_win32(window._nativeInstance) != IntPtr.Zero)
                 continue;
@@ -2802,6 +2807,7 @@ public partial class PhotinoWindow
     /// </exception>
     public void Close()
     {
+        if (_closing) return;
         Log(".Close()");
         if (_nativeInstance == IntPtr.Zero)
             throw new ApplicationException("Close cannot be called until after the Photino window is initialized.");
@@ -2854,19 +2860,42 @@ public partial class PhotinoWindow
             }
         }
 
-        // The native dispatcher is synchronous. Keep that wait off the caller's thread.
-        var pending = Task.Run(() =>
-        {
-            T result = default;
-            Invoke(() =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                result = work();
-            });
-            return result;
-        }, cancellationToken);
+        return QueueWindowWork(action => Invoke(action), work, cancellationToken);
+    }
 
-        return pending.WaitAsync(cancellationToken);
+    internal static Task<T> QueueWindowWork<T>(Action<Action> dispatch, Func<T> work, CancellationToken cancellationToken)
+    {
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registration = cancellationToken.Register(() => completion.TrySetCanceled(cancellationToken));
+
+        // The native dispatcher blocks until the UI thread processes the request.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (completion.Task.IsCompleted) return;
+                dispatch(() =>
+                {
+                    // Unregister before starting. Dispose waits for any racing cancellation callback.
+                    registration.Dispose();
+                    if (completion.Task.IsCompleted) return;
+                    completion.TrySetResult(work());
+                });
+
+                // A synchronous dispatcher may drop a queued call during shutdown.
+                if (!completion.Task.IsCompleted) completion.TrySetException(new ObjectDisposedException(nameof(PhotinoWindow)));
+            }
+            catch (Exception ex)
+            {
+                completion.TrySetException(ex);
+            }
+            finally
+            {
+                registration.Dispose();
+            }
+        });
+
+        return completion.Task;
     }
 
     /// <summary>
@@ -3126,12 +3155,16 @@ public partial class PhotinoWindow
         List<string> native = [];
         foreach (var (name, extensions) in filters)
         {
+            if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(['|', ';', '\0']) >= 0)
+                throw new ArgumentException("Filter names must be nonempty and cannot contain delimiters or null characters.", nameof(filters));
             if (extensions == null || extensions.Length == 0) throw new ArgumentException("Each filter needs at least one extension.", nameof(filters));
 
             List<string> patterns = [];
             foreach (var extension in extensions)
             {
                 var suffix = extension?.Trim();
+                if (suffix != null && suffix.IndexOfAny(['|', ';', '\0']) >= 0)
+                    throw new ArgumentException("Filter extensions cannot contain delimiters or null characters.", nameof(filters));
                 if (suffix == "*.*") suffix = "*";
                 if (suffix != "*") suffix = suffix?.TrimStart('*', '.');
                 if (string.IsNullOrWhiteSpace(suffix)) throw new ArgumentException("Filter extensions cannot be empty.", nameof(filters));

@@ -2,6 +2,10 @@
 
 ## 5.0.0-alpha.3
 
+- Closing handlers can safely call `Close()` without reentering the same close request. Windows child startup errors raise `CallbackFailed`.
+- Cancellation skips queued work and preserves results once work begins. Windows rejects new custom schemes after startup while allowing additional handlers for registered schemes and built-in interception.
+- File dialog filters reject empty names, delimiters and embedded null characters.
+
 - Native callback failures now raise `CallbackFailed`. A failed close handler cancels closing. Startup errors retain their original cause, and default logs omit application content.
 - Window creation rejects recursion, includes schemes registered in `WindowCreating` and validates final settings. Closed windows reject configuration changes.
 - Async messages and dialogs run inline on the owning thread. Cancellation can prevent queued calls from starting. Native dialogs remain modal.
