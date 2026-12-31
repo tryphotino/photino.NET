@@ -10,6 +10,26 @@ namespace Photino.NET.Tests;
 public class WindowTests
 {
     [TestMethod]
+    public void ExplicitDimensionsSelectCustomSizingUnlessOverridden()
+    {
+        var window = new PhotinoWindow();
+        Assert.IsTrue(window.UseOsDefaultSize);
+        window.SetHeight(530);
+        Assert.IsFalse(window.UseOsDefaultSize);
+        Assert.AreEqual(new Size(0, 530), window.Size);
+        window.SetWidth(710);
+        Assert.AreEqual(new Size(710, 530), window.Size);
+
+        var wide = new PhotinoWindow().SetWidth(940);
+        Assert.IsFalse(wide.UseOsDefaultSize);
+        Assert.AreEqual(new Size(940, 0), wide.Size);
+        Assert.IsFalse(new PhotinoWindow().SetSize(800, 600).UseOsDefaultSize);
+
+        Assert.IsTrue(window.SetUseOsDefaultSize(true).UseOsDefaultSize);
+        Assert.IsTrue(new PhotinoWindow().SetUseOsDefaultSize(true).SetWidth(800).SetHeight(600).UseOsDefaultSize);
+    }
+
+    [TestMethod]
     public void SingleInstanceSkipsDuplicatesAndReleasesAfterFailedStartup()
     {
         var id = Guid.NewGuid().ToString();

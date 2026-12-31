@@ -51,6 +51,8 @@ public partial class PhotinoWindow
         MaxWidth = int.MaxValue,
     };
 
+    private bool _hasExplicitSizePolicy;
+
     //Pointers to the type and instance.
     private static IntPtr _nativeType = IntPtr.Zero;
     private IntPtr _nativeInstance;
@@ -62,6 +64,8 @@ public partial class PhotinoWindow
     [ThreadStatic] private static bool _messageLoopIsStarted;
     [ThreadStatic] private static List<PhotinoWindow> _windowsOnThread;
     private IntPtr _dispatchHandle;
+    private InvokeCallback _childCleanup;
+    private static readonly Lazy<bool> _hasUnixLifetime = new(HasUnixLifetime);
     private readonly Stack<WindowsDispatch> _availableDispatches = new();
     private volatile bool _closed;
 
@@ -920,6 +924,7 @@ public partial class PhotinoWindow
                 {
                     _startupParameters.Height = value.Height;
                     _startupParameters.Width = value.Width;
+                    if (!_hasExplicitSizePolicy) _startupParameters.UseOsDefaultSize = value.Width <= 0 && value.Height <= 0;
                 }
                 else
                     Invoke(() => Photino_SetSize(_nativeInstance, value.Width, value.Height));
@@ -1184,7 +1189,7 @@ public partial class PhotinoWindow
     /// Default is true.
     /// </summary>
     /// <remarks>
-    /// Overrides Height and Width properties.
+    /// Setting a positive Width or Height disables automatic sizing unless UseOsDefaultSize is explicitly set to true.
     /// </remarks>
     /// <exception cref="ApplicationException">
     /// Thrown if trying to set value after native window is initalized.
@@ -1199,8 +1204,8 @@ public partial class PhotinoWindow
         {
             if (_nativeInstance == IntPtr.Zero)
             {
-                if (UseOsDefaultSize != value)
-                    _startupParameters.UseOsDefaultSize = value;
+                _hasExplicitSizePolicy = true;
+                _startupParameters.UseOsDefaultSize = value;
             }
             else
                 throw new ApplicationException("UseOsDefaultSize can only be set before the native window is instantiated.");
@@ -1530,7 +1535,7 @@ public partial class PhotinoWindow
         // If we're already on the UI thread, no need to dispatch
         if (Environment.CurrentManagedThreadId == _managedThreadId)
         {
-            if (_closed || (IsWindowsPlatform && _nativeInstance != IntPtr.Zero && Photino_getHwnd_win32(_nativeInstance) == IntPtr.Zero))
+            if (_closed || (_nativeInstance != IntPtr.Zero && !IsNativeWindowOpen()))
                 throw new ObjectDisposedException(nameof(PhotinoWindow));
             workItem();
         }
@@ -1547,8 +1552,10 @@ public partial class PhotinoWindow
             }
             if (IsWindowsPlatform)
                 InvokeOnWindows(Dispatch);
-            else
+            else if (!_hasUnixLifetime.Value)
                 Photino_Invoke(_nativeInstance, Dispatch);
+            else if (Photino_InvokeWindow_unix_v1(_dispatchHandle, Dispatch) == 0)
+                throw new ObjectDisposedException(nameof(PhotinoWindow));
             failure?.Throw();
         }
         return this;
@@ -2499,14 +2506,14 @@ public partial class PhotinoWindow
         if (errors.Count == 0)
         {
             OnWindowCreating();
-            try  //All C++ exceptions will bubble up to here.
+            try
             {
                 _nativeType = NativeLibrary.GetMainProgramHandle();
 
                 if (IsWindowsPlatform)
                     Invoke(() => Photino_register_win32(_nativeType));
-                else if (IsMacOsPlatform)
-                    Invoke(() => Photino_register_mac());
+                else if (IsMacOsPlatform && !_hasUnixLifetime.Value)
+                    Photino_register_mac();
 
                 if (_webObjectCallback != null)
                     Photino_SetWebObjectHandler_v1(IntPtr.Zero, null); // Check the native ABI before allocating the window.
@@ -2515,24 +2522,27 @@ public partial class PhotinoWindow
                 {
                     if (IsWindowsPlatform)
                         Marshal.ThrowExceptionForHR(Marshal.GetLastPInvokeError());
-                    throw new InvalidOperationException("Photino.Native rejected the window initialization parameters. Check that the managed and native package versions are compatible.");
+                    var detail = !IsWindowsPlatform && _hasUnixLifetime.Value ? Marshal.PtrToStringUTF8(Photino_GetStartupError_v1()) : null;
+                    throw new InvalidOperationException(detail ?? "Photino.Native rejected the window initialization parameters.");
                 }
                 if (_webObjectCallback != null)
                     Photino_SetWebObjectHandler_v1(_nativeInstance, _webObjectCallback);
                 if (IsWindowsPlatform)
-                {
                     _dispatchHandle = Photino_getHwnd_win32(_nativeInstance);
-                    (_windowsOnThread ??= new()).Add(this);
+                else if (_hasUnixLifetime.Value)
+                {
+                    if (_messageLoopIsStarted) _childCleanup = ReleaseClosedChild;
+                    _dispatchHandle = Photino_BindWindow_unix_v1(_nativeInstance, _childCleanup);
+                    if (_dispatchHandle == IntPtr.Zero) throw new InvalidOperationException("Window closed during initialization.");
                 }
+
+                (_windowsOnThread ??= new()).Add(this);
             }
             catch (Exception ex)
             {
-                int lastError = 0;
-                if (IsWindowsPlatform)
-                    lastError = Marshal.GetLastWin32Error();
-
-                Log($"***\n{ex.Message}\n{ex.StackTrace}\nError #{lastError}");
-                throw new ApplicationException($"Native code exception. Error # {lastError}  See inner exception for details.", ex);
+                if (_nativeInstance != IntPtr.Zero) ReleaseNativeInstance();
+                Log($"***\n{ex.Message}\n{ex.StackTrace}");
+                throw new ApplicationException($"Native window initialization failed. {ex.Message}", ex);
             }
             if (!_messageLoopIsStarted)
             {
@@ -2550,31 +2560,34 @@ public partial class PhotinoWindow
                 }
                 catch (Exception ex)
                 {
-                    int lastError = 0;
-                    if (IsWindowsPlatform)
-                        lastError = Marshal.GetLastWin32Error();
-
-                    Log($"***\n{ex.Message}\n{ex.StackTrace}\nError #{lastError}");
-                    throw new ApplicationException($"Native code exception. Error # {lastError}  See inner exception for details.", ex);
+                    Log($"***\n{ex.Message}\n{ex.StackTrace}");
+                    throw new ApplicationException($"Native window startup or event processing failed. {ex.Message}", ex);
                 }
                 finally
                 {
                     _messageLoopIsStarted = false;
-                    if (IsWindowsPlatform)
-                    {
-                        var windows = _windowsOnThread;
-                        _windowsOnThread = null;
-                        foreach (var window in windows) window._closed = true;
-                        for (var index = windows.Count - 1; index >= 0; index--)
-                        {
-                            windows[index].ReleaseWindowsInstance();
-                        }
-                    }
+                    var windows = _windowsOnThread;
+                    _windowsOnThread = null;
+                    foreach (var window in windows) window._closed = true;
+
+                    for (var index = windows.Count - 1; index >= 0; index--)
+                        windows[index].ReleaseNativeInstance();
+
                     GC.KeepAlive(this);
                 }
             }
             else
-                OnWindowCreated();
+            {
+                try
+                {
+                    OnWindowCreated();
+                }
+                catch
+                {
+                    ReleaseClosedChild();
+                    throw;
+                }
+            }
         }
         else
         {
@@ -2586,6 +2599,33 @@ public partial class PhotinoWindow
         }
     }
 
+    // The previously published native package predates cancellable Unix dispatch.
+    private static bool HasUnixLifetime()
+    {
+        var library = NativeLibrary.Load(DLL_NAME, typeof(PhotinoWindow).Assembly, null);
+        try
+        {
+            return NativeLibrary.TryGetExport(library, nameof(Photino_BindWindow_unix_v1), out _);
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
+        }
+    }
+
+    private bool IsNativeWindowOpen()
+    {
+        if (IsWindowsPlatform) return Photino_getHwnd_win32(_nativeInstance) != IntPtr.Zero;
+        return !_hasUnixLifetime.Value || Photino_WindowOpen_unix_v1(_dispatchHandle) != 0;
+    }
+
+    private void ReleaseClosedChild()
+    {
+        if (_closed) return;
+        _windowsOnThread.Remove(this);
+        ReleaseNativeInstance();
+    }
+
     private void ReleaseClosedChildren()
     {
         for (int i = _windowsOnThread.Count - 1; i >= 0; i--)
@@ -2593,18 +2633,20 @@ public partial class PhotinoWindow
             var window = _windowsOnThread[i];
             if (window == this || Photino_getHwnd_win32(window._nativeInstance) != IntPtr.Zero)
                 continue;
-            _windowsOnThread.RemoveAt(i);
-            window.ReleaseWindowsInstance();
+            window.ReleaseClosedChild();
         }
     }
 
-    private void ReleaseWindowsInstance()
+    private void ReleaseNativeInstance()
     {
         _closed = true;
         var instance = _nativeInstance;
         _dispatchHandle = IntPtr.Zero;
         _nativeInstance = IntPtr.Zero;
-        Photino_dtor(instance);
+        // Older AppKit builds release the NSWindow on close and cannot safely run their destructor again.
+        if (!IsMacOsPlatform || _hasUnixLifetime.Value) Photino_dtor(instance);
+        GC.KeepAlive(_childCleanup);
+        _childCleanup = null;
     }
 
     /// <summary>

@@ -16,6 +16,18 @@ public partial class PhotinoWindow
     [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr Photino_GetCurrentWebMessageSource_v1();
 
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr Photino_GetStartupError_v1();
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr Photino_BindWindow_unix_v1(IntPtr instance, InvokeCallback cleanup);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int Photino_WindowOpen_unix_v1(IntPtr token);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int Photino_InvokeWindow_unix_v1(IntPtr token, InvokeCallback callback);
+
     //REGISTER
     [LibraryImport(DLL_NAME, SetLastError = true)]
     [UnmanagedCallConv(CallConvs = new Type[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]

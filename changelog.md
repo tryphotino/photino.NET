@@ -2,6 +2,8 @@
 
 ## 5.0.0-alpha.3
 
+- Linux and macOS windows now release native resources on close and reject dispatch after shutdown. Use the matching Photino.Native build for lifecycle support and startup diagnostics.
+- SetWidth, SetHeight and SetSize now take effect at startup without requiring SetUseOsDefaultSize(false). Explicitly enabling OS sizing still overrides the requested dimensions.
 - Added .NET 10 and 11 support alongside .NET 8 and 9 and updated Photino.Native to 5.0.0-alpha.3.
 
 ## 4.1.0
