@@ -2537,6 +2537,20 @@ public partial class PhotinoWindow
     }
 
     /// <summary>
+    /// Requests keyboard focus for this window, restoring it if minimized.
+    /// </summary>
+    /// <remarks>
+    /// Call after window creation, for example when browser sign-in completes.
+    /// The desktop may decline a request to bring a background application forward.
+    /// </remarks>
+    public void FocusWindow()
+    {
+        ObjectDisposedException.ThrowIf(_closed, this);
+        if (_nativeInstance == IntPtr.Zero) throw new InvalidOperationException("Create the window before requesting focus.");
+        Invoke(() => Photino_Focus(_nativeInstance));
+    }
+
+    /// <summary>
     /// Closes the native window.
     /// </summary>
     /// <exception cref="ApplicationException">
