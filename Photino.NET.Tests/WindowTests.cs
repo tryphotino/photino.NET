@@ -10,6 +10,31 @@ namespace Photino.NET.Tests;
 public class WindowTests
 {
     [TestMethod]
+    public void SingleInstanceSkipsDuplicatesAndReleasesAfterFailedStartup()
+    {
+        var id = Guid.NewGuid().ToString();
+        var attempts = 0;
+        var first = new PhotinoWindow().SetSingleInstanceMode(true, instanceId: id).LoadRawString("<p>First</p>");
+        var second = new PhotinoWindow().SetSingleInstanceMode(true, instanceId: id).LoadRawString("<p>Second</p>");
+        var stop = new InvalidOperationException("Stop before native startup");
+        second.WindowCreating += (_, _) =>
+        {
+            attempts++;
+            throw stop;
+        };
+        first.WindowCreating += (_, _) =>
+        {
+            second.WaitForClose();
+            Assert.AreEqual(0, attempts);
+            throw stop;
+        };
+
+        Assert.AreSame(stop, Assert.ThrowsExactly<InvalidOperationException>(first.WaitForClose));
+        Assert.AreSame(stop, Assert.ThrowsExactly<InvalidOperationException>(second.WaitForClose));
+        Assert.AreEqual(1, attempts);
+    }
+
+    [TestMethod]
     [DataRow("https://user:pass@example.com:8443/path?q=1#fragment", "https://example.com:8443/")]
     [DataRow("app://localhost/index.html", "app://localhost/")]
     [DataRow("file:///local.html", null)]
