@@ -68,6 +68,12 @@ public partial class PhotinoWindow
     private static readonly Lazy<bool> _hasUnixLifetime = new(HasUnixLifetime);
     private readonly Stack<WindowsDispatch> _availableDispatches = new();
     private volatile bool _closed;
+    private bool _creating;
+
+    internal static Monitor RequireMainMonitor(IReadOnlyList<Monitor> monitors) =>
+        monitors.Count > 0 ? monitors[0] : throw new InvalidOperationException("No display monitors are currently available.");
+
+    private void ThrowIfClosed() => ObjectDisposedException.ThrowIf(_closed, this);
 
     //READ ONLY PROPERTIES
     /// <summary>
@@ -152,8 +158,16 @@ public partial class PhotinoWindow
 
             int callback(in NativeMonitor monitor)
             {
-                monitors.Add(new Monitor(monitor));
-                return 1;
+                try
+                {
+                    monitors.Add(new Monitor(monitor));
+                    return 1;
+                }
+                catch (Exception ex)
+                {
+                    ReportCallbackFailure(ex);
+                    return 0;
+                }
             }
 
             Invoke(() => Photino_GetAllMonitors(_nativeInstance, callback));
@@ -176,7 +190,7 @@ public partial class PhotinoWindow
             if (_nativeInstance == IntPtr.Zero)
                 throw new ApplicationException("The Photino window hasn't been initialized yet.");
 
-            return Monitors[0];
+            return RequireMainMonitor(Monitors);
         }
     }
 
@@ -224,6 +238,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (_nativeInstance == IntPtr.Zero)
             {
                 if (_startupParameters.CenterOnInitialize != value)
@@ -253,6 +268,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (_nativeInstance == IntPtr.Zero)
             {
                 if (_startupParameters.Chromeless != value)
@@ -285,6 +301,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (Transparent != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -320,6 +337,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (ContextMenuEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -347,6 +365,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (ZoomEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -374,6 +393,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (DevToolsEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -397,6 +417,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (MediaAutoplayEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -424,6 +445,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (UserAgent != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -447,6 +469,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (FileSystemAccessEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -470,6 +493,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (WebSecurityEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -493,6 +517,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (JavascriptClipboardAccessEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -516,6 +541,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (MediaStreamEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -539,6 +565,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (SmoothScrollingEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -562,6 +589,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (IgnoreCertificateErrorsEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -585,6 +613,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (NotificationsEnabled != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -614,6 +643,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (FullScreen != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -644,6 +674,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (GrantBrowserPermissions != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -664,6 +695,7 @@ public partial class PhotinoWindow
         get => Size.Height;
         set
         {
+            ThrowIfClosed();
             var currentSize = Size;
             if (currentSize.Height != value)
                 Size = new Size(currentSize.Width, value);
@@ -687,6 +719,7 @@ public partial class PhotinoWindow
         get => _iconFile;
         set
         {
+            ThrowIfClosed();
             if (_iconFile != value)
             {
                 if (!File.Exists(value))
@@ -697,14 +730,31 @@ public partial class PhotinoWindow
                     value = absolutePath;
                 }
 
-                _iconFile = value;
-
-                if (_nativeInstance == IntPtr.Zero)
-                    _startupParameters.WindowIconFile = _iconFile;
-                else
-                    Invoke(() => Photino_SetIconFile(_nativeInstance, _iconFile));
+                ApplyIcon(value, null);
             }
         }
+    }
+
+    private void ApplyIcon(string path, TemporaryIcon icon)
+    {
+        void Apply()
+        {
+            ThrowIfClosed();
+            if (_nativeInstance == IntPtr.Zero)
+                _startupParameters.WindowIconFile = path;
+            else
+                Photino_SetIconFile(_nativeInstance, path);
+
+            _iconFile = path;
+            if (_temporaryIcon?.FileName == path) return;
+            _temporaryIcon?.Dispose();
+            _temporaryIcon = icon;
+        }
+
+        if (_nativeInstance == IntPtr.Zero)
+            Apply();
+        else
+            Invoke(Apply);
     }
 
     /// <summary>
@@ -726,6 +776,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (Location != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -750,6 +801,7 @@ public partial class PhotinoWindow
         get => Location.X;
         set
         {
+            ThrowIfClosed();
             if (Location.X != value)
                 Location = new Point(value, Location.Y);
         }
@@ -772,6 +824,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (Maximized != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -788,6 +841,7 @@ public partial class PhotinoWindow
         get => new Point(MaxWidth, MaxHeight);
         set
         {
+            ThrowIfClosed();
             if (MaxSize == value)
                 return;
             if (_nativeInstance != IntPtr.Zero)
@@ -827,6 +881,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (Minimized != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -843,6 +898,7 @@ public partial class PhotinoWindow
         get => new Point(MinWidth, MinHeight);
         set
         {
+            ThrowIfClosed();
             if (MinSize == value)
                 return;
             if (_nativeInstance != IntPtr.Zero)
@@ -889,6 +945,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (Resizable != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -918,6 +975,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (Size != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -956,6 +1014,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (_startupParameters.BrowserControlInitParameters != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -985,6 +1044,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (_startupParameters.StartString != value)
             {
                 if (_nativeInstance != IntPtr.Zero)
@@ -1013,6 +1073,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (_startupParameters.StartUrl != value)
             {
                 if (_nativeInstance != IntPtr.Zero)
@@ -1040,6 +1101,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             var tfp = _startupParameters.TemporaryFilesPath;
             if (tfp != value)
             {
@@ -1068,6 +1130,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             var nri = _startupParameters.NotificationRegistrationId;
             if (nri != value)
             {
@@ -1099,6 +1162,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             ArgumentNullException.ThrowIfNull(value);
             if (Title != value)
             {
@@ -1124,6 +1188,7 @@ public partial class PhotinoWindow
         get => Location.Y;
         set
         {
+            ThrowIfClosed();
             if (Location.Y != value)
                 Location = new Point(Location.X, value);
         }
@@ -1146,6 +1211,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (Topmost != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -1174,6 +1240,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (_nativeInstance == IntPtr.Zero)
             {
                 if (UseOsDefaultLocation != value)
@@ -1202,6 +1269,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (_nativeInstance == IntPtr.Zero)
             {
                 _hasExplicitSizePolicy = true;
@@ -1225,6 +1293,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WebMessageReceived += value;
         }
     }
@@ -1239,6 +1308,7 @@ public partial class PhotinoWindow
         get => Size.Width;
         set
         {
+            ThrowIfClosed();
             var currentSize = Size;
             if (currentSize.Width != value)
                 Size = new Size(value, currentSize.Height);
@@ -1258,6 +1328,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WindowClosing += value;
         }
     }
@@ -1275,6 +1346,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WindowCreating += value;
         }
     }
@@ -1292,6 +1364,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WindowCreated += value;
         }
     }
@@ -1309,6 +1382,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WindowLocationChanged += value;
         }
     }
@@ -1326,6 +1400,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WindowSizeChanged += value;
         }
     }
@@ -1343,6 +1418,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WindowFocusIn += value;
         }
     }
@@ -1360,6 +1436,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WindowFocusOut += value;
         }
     }
@@ -1377,6 +1454,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WindowMaximized += value;
         }
     }
@@ -1394,6 +1472,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WindowRestored += value;
         }
     }
@@ -1411,6 +1490,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             WindowMinimized += value;
         }
     }
@@ -1433,6 +1513,7 @@ public partial class PhotinoWindow
         }
         set
         {
+            ThrowIfClosed();
             if (Zoom != value)
             {
                 if (_nativeInstance == IntPtr.Zero)
@@ -1451,7 +1532,17 @@ public partial class PhotinoWindow
     /// >2 = All Details
     /// Default is 2.
     /// </summary>
-    public int LogVerbosity { get; set; } = 2;
+    public int LogVerbosity
+    {
+        get => _logVerbosity;
+        set
+        {
+            ThrowIfClosed();
+            _logVerbosity = value;
+        }
+    }
+
+    private int _logVerbosity = 2;
 
     //CONSTRUCTOR
     /// <summary>
@@ -1482,7 +1573,7 @@ public partial class PhotinoWindow
         _startupParameters.FocusInHandler = OnFocusIn;
         _startupParameters.FocusOutHandler = OnFocusOut;
         _startupParameters.WebMessageReceivedHandler = OnWebMessageReceived;
-        _startupParameters.CustomSchemeHandler = OnCustomScheme;
+        _startupParameters.CustomSchemeHandler = HandleCustomScheme;
     }
 
     //FLUENT METHODS FOR INITIALIZING STARTUP PARAMETERS FOR NEW WINDOWS
@@ -1573,7 +1664,8 @@ public partial class PhotinoWindow
     /// <param name="uri">A Uri pointing to the file or the URL to load.</param>
     public PhotinoWindow Load(Uri uri)
     {
-        Log($".Load({uri})");
+        ThrowIfClosed();
+        Log(".Load()");
         if (_nativeInstance == IntPtr.Zero)
         {
             _startupParameters.StartUrl = uri.ToString();
@@ -1596,7 +1688,8 @@ public partial class PhotinoWindow
     /// <param name="path">A path pointing to the ressource to load.</param>
     public PhotinoWindow Load(string path)
     {
-        Log($".Load({path})");
+        ThrowIfClosed();
+        Log(".Load()");
 
         ArgumentException.ThrowIfNullOrEmpty(path);
         if (Uri.TryCreate(path, UriKind.Absolute, out var url)
@@ -1614,7 +1707,7 @@ public partial class PhotinoWindow
 
             if (File.Exists(absolutePath) == false)
             {
-                Log($" ** File \"{path}\" could not be found.");
+                Log("File could not be found.");
                 return this;
             }
         }
@@ -1635,9 +1728,9 @@ public partial class PhotinoWindow
     /// <param name="content">Raw content (such as HTML)</param>
     public PhotinoWindow LoadRawString(string content)
     {
+        ThrowIfClosed();
         ArgumentNullException.ThrowIfNull(content);
-        var shortContent = content.Length > 50 ? string.Concat(content.AsSpan(0, 50), "...") : content;
-        Log($".LoadRawString({shortContent})");
+        Log(".LoadRawString()");
         if (_nativeInstance == IntPtr.Zero)
         {
             _startupParameters.StartString = content;
@@ -1660,6 +1753,7 @@ public partial class PhotinoWindow
     /// <seealso cref="UseOsDefaultLocation" />
     public PhotinoWindow Center()
     {
+        ThrowIfClosed();
         Log(".Center()");
         Centered = true;
         return this;
@@ -1679,7 +1773,6 @@ public partial class PhotinoWindow
 
         if (LogVerbosity > 2)
         {
-            Log($"  Current location: {Location}");
             Log($"  New location: {location}");
         }
 
@@ -1870,7 +1963,7 @@ public partial class PhotinoWindow
     /// <returns>Returns the current <see cref="PhotinoWindow"/> instance.</returns>
     public PhotinoWindow SetUserAgent(string userAgent)
     {
-        Log($".SetUserAgent({userAgent})");
+        Log(".SetUserAgent()");
         UserAgent = userAgent;
         return this;
     }
@@ -1897,7 +1990,7 @@ public partial class PhotinoWindow
     /// </summary>
     public PhotinoWindow SetBrowserControlInitParameters(string parameters)
     {
-        Log($".SetBrowserControlInitParameters({parameters})");
+        Log(".SetBrowserControlInitParameters()");
         BrowserControlInitParameters = parameters;
         return this;
     }
@@ -1916,7 +2009,7 @@ public partial class PhotinoWindow
     /// <returns>Returns the current <see cref="PhotinoWindow"/> instance.</returns>
     public PhotinoWindow SetNotificationRegistrationId(string notificationRegistrationId)
     {
-        Log($".SetNotificationRegistrationId({notificationRegistrationId})");
+        Log(".SetNotificationRegistrationId()");
         NotificationRegistrationId = notificationRegistrationId;
         return this;
     }
@@ -2053,7 +2146,8 @@ public partial class PhotinoWindow
     /// <param name="iconFile">The file path to the icon.</param>
     public PhotinoWindow SetIconFile(string iconFile)
     {
-        Log($".SetIconFile({iconFile})");
+        ThrowIfClosed();
+        Log(".SetIconFile()");
         IconFile = iconFile;
         return this;
     }
@@ -2074,10 +2168,30 @@ public partial class PhotinoWindow
     /// The namespace in which the embedded resource is located (e.g., "MyApp" or "MyCompany.MyApp").
     /// This allows for specifying the custom namespace where the resource is embedded.
     /// </param>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public PhotinoWindow SetIconFile(string resourceFileName, string resourceNamespace)
     {
-        string iconPath = ExtractEmbeddedResourceToTempFile(resourceFileName, resourceNamespace);
-        return iconPath != null ? SetIconFile(iconPath) : this;
+        ThrowIfClosed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceFileName);
+        var name = $"{resourceNamespace}.wwwroot.{resourceFileName}";
+        using var resource = Assembly.GetCallingAssembly().GetManifestResourceStream(name) ?? Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+        if (resource == null)
+        {
+            Log("Embedded icon resource was not found.");
+            return this;
+        }
+
+        var icon = new TemporaryIcon(resource, Path.GetExtension(resourceFileName));
+        try
+        {
+            ApplyIcon(icon.FileName, icon);
+            return this;
+        }
+        catch
+        {
+            icon.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -2091,7 +2205,7 @@ public partial class PhotinoWindow
     /// <param name="left">Position in pixels from the left (X).</param>
     public PhotinoWindow SetLeft(int left)
     {
-        Log($".SetLeft({Left})");
+        Log($".SetLeft({left})");
         Left = left;
         return this;
     }
@@ -2273,7 +2387,7 @@ public partial class PhotinoWindow
     /// <param name="tempFilesPath">Path to temp files directory.</param>
     public PhotinoWindow SetTemporaryFilesPath(string tempFilesPath)
     {
-        Log($".SetTemporaryFilesPath({tempFilesPath})");
+        Log(".SetTemporaryFilesPath()");
         TemporaryFilesPath = tempFilesPath;
         return this;
     }
@@ -2288,7 +2402,7 @@ public partial class PhotinoWindow
     /// <param name="title">Window title</param>
     public PhotinoWindow SetTitle(string title)
     {
-        Log($".SetTitle({title})");
+        Log(".SetTitle()");
         Title = title;
         return this;
     }
@@ -2405,6 +2519,7 @@ public partial class PhotinoWindow
     /// <param name="data">Runtime path for WebView2</param>
     public PhotinoWindow Win32SetWebView2Path(string data)
     {
+        ThrowIfClosed();
         if (IsWindowsPlatform)
             Invoke(() => Photino_setWebView2RuntimePath_win32(_nativeType, data));
         else
@@ -2444,7 +2559,8 @@ public partial class PhotinoWindow
     /// <param name="instanceId">Stable application identifier. Defaults to the entry assembly name.</param>
     public PhotinoWindow SetSingleInstanceMode(bool enabled, string message = null, string instanceId = null)
     {
-        if (_nativeInstance != IntPtr.Zero) throw new InvalidOperationException("Configure single-instance mode before window creation.");
+        ThrowIfClosed();
+        if (_creating || _nativeInstance != IntPtr.Zero) throw new InvalidOperationException("Configure single-instance mode before window creation.");
         _singleInstanceName = null;
         _duplicateMessage = null;
         if (!enabled) return this;
@@ -2484,18 +2600,32 @@ public partial class PhotinoWindow
     /// </remarks>
     public void WaitForClose()
     {
-        ObjectDisposedException.ThrowIf(_closed, this);
-        if (_nativeInstance != IntPtr.Zero)
-            throw new InvalidOperationException("This PhotinoWindow already has a native window.");
-        using var reservation = ReserveInstance(out var first);
-        if (!first) return;
+        ThrowIfClosed();
+        if (Environment.CurrentManagedThreadId != _managedThreadId) throw new InvalidOperationException("Create the native window on its owning thread.");
+        if (_creating || _nativeInstance != IntPtr.Zero) throw new InvalidOperationException("Window creation has already started.");
 
-        //fill in the fixed size array of custom scheme names
-        var i = 0;
-        foreach (var name in CustomSchemes.Take(16))
+        _creating = true;
+        try
         {
-            _startupParameters.CustomSchemeNames[i] = name.Key;
-            i++;
+            using var reservation = ReserveInstance(out var first);
+            if (!first) return;
+            OnWindowCreating();
+            CreateAndRunWindow();
+        }
+        finally
+        {
+            _creating = false;
+            lock (_schemeLock) _schemesFrozen = false;
+        }
+    }
+
+    private void CreateAndRunWindow()
+    {
+        lock (_schemeLock)
+        {
+            _schemesFrozen = true;
+            Array.Clear(_startupParameters.CustomSchemeNames);
+            _customSchemes.Keys.CopyTo(_startupParameters.CustomSchemeNames, 0);
         }
 
         _startupParameters.NativeParent = _dotNetParent == null
@@ -2505,7 +2635,6 @@ public partial class PhotinoWindow
         var errors = _startupParameters.GetParamErrors();
         if (errors.Count == 0)
         {
-            OnWindowCreating();
             try
             {
                 _nativeType = NativeLibrary.GetMainProgramHandle();
@@ -2531,7 +2660,7 @@ public partial class PhotinoWindow
                     _dispatchHandle = Photino_getHwnd_win32(_nativeInstance);
                 else if (_hasUnixLifetime.Value)
                 {
-                    if (_messageLoopIsStarted) _childCleanup = ReleaseClosedChild;
+                    if (_messageLoopIsStarted) _childCleanup = () => GuardCallback(ReleaseClosedChild);
                     _dispatchHandle = Photino_BindWindow_unix_v1(_nativeInstance, _childCleanup);
                     if (_dispatchHandle == IntPtr.Zero) throw new InvalidOperationException("Window closed during initialization.");
                 }
@@ -2541,7 +2670,7 @@ public partial class PhotinoWindow
             catch (Exception ex)
             {
                 if (_nativeInstance != IntPtr.Zero) ReleaseNativeInstance();
-                Log($"***\n{ex.Message}\n{ex.StackTrace}");
+                Log($"Native operation failed ({ex.GetType().Name}).");
                 throw new ApplicationException($"Native window initialization failed. {ex.Message}", ex);
             }
             if (!_messageLoopIsStarted)
@@ -2552,7 +2681,7 @@ public partial class PhotinoWindow
                     OnWindowCreated();
                     if (IsWindowsPlatform)
                     {
-                        Photino_WaitForExit_win32_v1(_nativeInstance, ReleaseClosedChildren);
+                        Photino_WaitForExit_win32_v1(_nativeInstance, () => GuardCallback(ReleaseClosedChildren));
                         Marshal.ThrowExceptionForHR(Photino_GetStartupResult_win32_v1(_nativeInstance));
                     }
                     else
@@ -2560,7 +2689,7 @@ public partial class PhotinoWindow
                 }
                 catch (Exception ex)
                 {
-                    Log($"***\n{ex.Message}\n{ex.StackTrace}");
+                    Log($"Native operation failed ({ex.GetType().Name}).");
                     throw new ApplicationException($"Native window startup or event processing failed. {ex.Message}", ex);
                 }
                 finally
@@ -2640,6 +2769,8 @@ public partial class PhotinoWindow
     private void ReleaseNativeInstance()
     {
         _closed = true;
+        _temporaryIcon?.Dispose();
+        _temporaryIcon = null;
         var instance = _nativeInstance;
         _dispatchHandle = IntPtr.Zero;
         _nativeInstance = IntPtr.Zero;
@@ -2689,21 +2820,53 @@ public partial class PhotinoWindow
     /// <param name="message">Message as string</param>
     public void SendWebMessage(string message)
     {
-        Log($".SendWebMessage({message})");
+        Log(".SendWebMessage()");
         if (_nativeInstance == IntPtr.Zero)
             throw new ApplicationException("SendWebMessage cannot be called until after the Photino window is initialized.");
         Invoke(() => Photino_SendWebMessage(_nativeInstance, message));
     }
 
-    public async Task SendWebMessageAsync(string message)
-    {
-        await Task.Run(() =>
+    public Task SendWebMessageAsync(string message) => SendWebMessageAsync(message, CancellationToken.None);
+
+    public Task SendWebMessageAsync(string message, CancellationToken cancellationToken) =>
+        RunOnWindowAsync(() =>
         {
-            Log($".SendWebMessage({message})");
-            if (_nativeInstance == IntPtr.Zero)
-                throw new ApplicationException("SendWebMessage cannot be called until after the Photino window is initialized.");
-            Invoke(() => Photino_SendWebMessage(_nativeInstance, message));
-        });
+            SendWebMessage(message);
+            return true;
+        }, cancellationToken);
+
+    // Cancellation prevents queued work from starting. An open native dialog owns its own lifetime.
+    internal Task<T> RunOnWindowAsync<T>(Func<T> work, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<T>(cancellationToken);
+        if (_closed) return Task.FromException<T>(new ObjectDisposedException(nameof(PhotinoWindow)));
+
+        // A caller on the owning thread must never wait for a worker to dispatch back to it.
+        if (Environment.CurrentManagedThreadId == _managedThreadId)
+        {
+            try
+            {
+                return Task.FromResult(work());
+            }
+            catch (Exception ex)
+            {
+                return Task.FromException<T>(ex);
+            }
+        }
+
+        // The native dispatcher is synchronous. Keep that wait off the caller's thread.
+        var pending = Task.Run(() =>
+        {
+            T result = default;
+            Invoke(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                result = work();
+            });
+            return result;
+        }, cancellationToken);
+
+        return pending.WaitAsync(cancellationToken);
     }
 
     /// <summary>
@@ -2717,7 +2880,7 @@ public partial class PhotinoWindow
     /// <param name="body">The text of the notification</param>
     public void SendNotification(string title, string body)
     {
-        Log($".SendNotification({title}, {body})");
+        Log(".SendNotification()");
         if (_nativeInstance == IntPtr.Zero)
             throw new ApplicationException("SendNotification cannot be called until after the Photino window is initialized.");
         Invoke(() => Photino_ShowNotification(_nativeInstance, title, body));
@@ -2753,10 +2916,16 @@ public partial class PhotinoWindow
     /// <param name="multiSelect">Whether multiple selections are allowed</param>
     /// <param name="filters">Array of <see cref="Extensions"/> for filtering.</param>
     /// <returns>Array of file paths as strings</returns>
-    public async Task<string[]> ShowOpenFileAsync(string title = "Choose file", string defaultPath = null, bool multiSelect = false, (string Name, string[] Extensions)[] filters = null)
-    {
-        return await Task.Run(() => ShowOpenFile(title, defaultPath, multiSelect, filters));
-    }
+    public Task<string[]> ShowOpenFileAsync(string title = "Choose file", string defaultPath = null, bool multiSelect = false, (string Name, string[] Extensions)[] filters = null) =>
+        ShowOpenFileAsync(CancellationToken.None, title, defaultPath, multiSelect, filters);
+
+    public Task<string[]> ShowOpenFileAsync(
+        CancellationToken cancellationToken,
+        string title = "Choose file",
+        string defaultPath = null,
+        bool multiSelect = false,
+        (string Name, string[] Extensions)[] filters = null) =>
+        RunOnWindowAsync(() => ShowOpenFile(title, defaultPath, multiSelect, filters), cancellationToken);
 
     /// <summary>
     /// Show an open folder dialog native to the OS.
@@ -2780,10 +2949,11 @@ public partial class PhotinoWindow
     /// <param name="defaultPath">Default path. Defaults to <see cref="Environment.SpecialFolder.MyDocuments"/></param>
     /// <param name="multiSelect">Whether multiple selections are allowed</param>
     /// <returns>Array of folder paths as strings</returns>
-    public async Task<string[]> ShowOpenFolderAsync(string title = "Choose file", string defaultPath = null, bool multiSelect = false)
-    {
-        return await Task.Run(() => ShowOpenFolder(title, defaultPath, multiSelect));
-    }
+    public Task<string[]> ShowOpenFolderAsync(string title = "Choose file", string defaultPath = null, bool multiSelect = false) =>
+        ShowOpenFolderAsync(CancellationToken.None, title, defaultPath, multiSelect);
+
+    public Task<string[]> ShowOpenFolderAsync(CancellationToken cancellationToken, string title = "Choose file", string defaultPath = null, bool multiSelect = false) =>
+        RunOnWindowAsync(() => ShowOpenFolder(title, defaultPath, multiSelect), cancellationToken);
 
     // Older Photino.Native packages do not export the allocator-matched dialog cleanup functions.
     private static readonly Lazy<bool> CanFreeDialogResults = new(() =>
@@ -2853,10 +3023,16 @@ public partial class PhotinoWindow
     /// <param name="defaultPath">Default path. Defaults to <see cref="Environment.SpecialFolder.MyDocuments"/></param>
     /// <param name="filters">Array of <see cref="Extensions"/> for filtering.</param>
     /// <returns></returns>
-    public async Task<string> ShowSaveFileAsync(string title = "Choose file", string defaultPath = null, (string Name, string[] Extensions)[] filters = null, string defaultFileName = null)
-    {
-        return await Task.Run(() => ShowSaveFile(title, defaultPath, filters, defaultFileName));
-    }
+    public Task<string> ShowSaveFileAsync(string title = "Choose file", string defaultPath = null, (string Name, string[] Extensions)[] filters = null, string defaultFileName = null) =>
+        ShowSaveFileAsync(CancellationToken.None, title, defaultPath, filters, defaultFileName);
+
+    public Task<string> ShowSaveFileAsync(
+        CancellationToken cancellationToken,
+        string title = "Choose file",
+        string defaultPath = null,
+        (string Name, string[] Extensions)[] filters = null,
+        string defaultFileName = null) =>
+        RunOnWindowAsync(() => ShowSaveFile(title, defaultPath, filters, defaultFileName), cancellationToken);
 
     /// <summary>
     /// Show a message dialog native to the OS.
@@ -2927,7 +3103,14 @@ public partial class PhotinoWindow
     private void Log(string message)
     {
         if (LogVerbosity < 1) return;
-        Console.WriteLine($"Photino.NET: \"{Title ?? "PhotinoWindow"}\"{message}");
+        try
+        {
+            Console.WriteLine($"Photino.NET {message}");
+        }
+        catch (Exception)
+        {
+            // Logging must not replace the exception being reported or require a live native window.
+        }
     }
 
     /// <summary>
@@ -2936,56 +3119,75 @@ public partial class PhotinoWindow
     /// <param name="filters"></param>
     /// <param name="empty"></param>
     /// <returns>String array of filters</returns>
-    private static string[] GetNativeFilters((string Name, string[] Extensions)[] filters, bool empty = false)
+    internal static string[] GetNativeFilters((string Name, string[] Extensions)[] filters, bool empty = false)
     {
-        var nativeFilters = Array.Empty<string>();
-        if (!empty && filters is { Length: > 0 })
+        if (empty || filters == null || filters.Length == 0) return [];
+
+        List<string> native = [];
+        foreach (var (name, extensions) in filters)
         {
-            nativeFilters = IsMacOsPlatform ?
-                filters.SelectMany(t => t.Extensions.Select(s => s == "*" ? s : s.TrimStart('*', '.'))).ToArray() :
-                filters.Select(t => $"{t.Name}|{t.Extensions.Select(s => s == "*" ? "*" : s.StartsWith('.') ? $"*{s}" : !s.StartsWith("*.") ? $"*.{s}" : s).Aggregate((e1, e2) => $"{e1};{e2}")}").ToArray();
+            if (extensions == null || extensions.Length == 0) throw new ArgumentException("Each filter needs at least one extension.", nameof(filters));
+
+            List<string> patterns = [];
+            foreach (var extension in extensions)
+            {
+                var suffix = extension?.Trim();
+                if (suffix == "*.*") suffix = "*";
+                if (suffix != "*") suffix = suffix?.TrimStart('*', '.');
+                if (string.IsNullOrWhiteSpace(suffix)) throw new ArgumentException("Filter extensions cannot be empty.", nameof(filters));
+
+                if (IsMacOsPlatform)
+                    native.Add(suffix);
+                else
+                    patterns.Add(suffix == "*" ? "*" : $"*.{suffix}");
+            }
+
+            if (!IsMacOsPlatform) native.Add($"{name}|{string.Join(';', patterns)}");
         }
-        return nativeFilters;
+
+        return native.ToArray();
     }
 
-    /// <summary>
-    /// Extracts an embedded resource from the assembly to a temporary file.
-    /// </summary>
-    /// <remarks>
-    /// The resource is expected to be located within the provided namespace and under the `wwwroot` folder.
-    /// This method will write the resource to a temporary file and return its path.
-    /// </remarks>
-    /// <returns>
-    /// The path to the temporary file containing the extracted resource, or <c>null</c> if the resource was not found.
-    /// </returns>
-    /// <param name="fileName">The name of the embedded resource file (e.g., "favicon.ico").</param>
-    /// <param name="resourceNamespace">
-    /// The namespace where the embedded resource is located (e.g., "MyApp" or "MyCompany.MyApp").
-    ///
-    /// The method expects the resource to be in the `wwwroot` folder of the provided namespace.
-    /// </param>
-    private string ExtractEmbeddedResourceToTempFile(string fileName, string resourceNamespace)
+    private TemporaryIcon _temporaryIcon;
+
+    private sealed class TemporaryIcon : IDisposable
     {
-        string resourceName = $"{resourceNamespace}.wwwroot.{fileName}";
+        public string FileName { get; private set; }
 
-        Assembly assembly = Assembly.GetExecutingAssembly();
-
-        using (Stream resourceStream = assembly.GetManifestResourceStream(resourceName))
+        public TemporaryIcon(Stream resource, string extension)
         {
-            if (resourceStream == null)
+            var path = Path.Combine(Path.GetTempPath(), $"photino-{Guid.NewGuid():N}{extension}");
+            try
             {
-                Log($"Resource '{fileName}' couldn't be found in namespace '{resourceNamespace}'");
-                return null;
+                using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+                FileName = path;
+                resource.CopyTo(output);
             }
-
-            string tempFile = Path.Combine(Path.GetTempPath(), fileName);
-
-            using (FileStream fileStream = new FileStream(tempFile, FileMode.Create, FileAccess.Write))
+            catch
             {
-                resourceStream.CopyTo(fileStream);
+                Dispose();
+                throw;
             }
+        }
 
-            return tempFile;
+        ~TemporaryIcon() => Delete();
+
+        public void Dispose()
+        {
+            Delete();
+            if (FileName == null) GC.SuppressFinalize(this);
+        }
+
+        private void Delete()
+        {
+            if (FileName == null) return;
+            try
+            {
+                File.Delete(FileName);
+                FileName = null;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 }

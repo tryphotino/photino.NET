@@ -5,6 +5,65 @@ namespace Photino.NET;
 
 public partial class PhotinoWindow
 {
+    /// <summary>Reports synchronous application exceptions captured at a native callback boundary.</summary>
+    public event EventHandler<Exception> CallbackFailed;
+
+    private void ReportCallbackFailure(Exception error)
+    {
+        try
+        {
+            var handler = CallbackFailed;
+            if (handler != null)
+                handler(this, error);
+            else
+                WriteCallbackError(error);
+        }
+        catch (Exception observerError)
+        {
+            WriteCallbackError(error);
+            WriteCallbackError(observerError);
+        }
+    }
+
+    internal static void WriteCallbackError(Exception error)
+    {
+        try
+        {
+            Console.Error.WriteLine($"Photino callback failed ({error.GetType().Name}).{Environment.NewLine}{error.StackTrace}");
+        }
+        catch (Exception)
+        {
+            // A closed diagnostic stream cannot be allowed to unwind through native code.
+        }
+    }
+
+    private void GuardCallback(Action callback)
+    {
+        try
+        {
+            callback();
+        }
+        catch (Exception ex)
+        {
+            ReportCallbackFailure(ex);
+        }
+    }
+
+    internal IntPtr HandleCustomScheme(string url, out int numBytes, out string contentType)
+    {
+        try
+        {
+            return OnCustomScheme(url, out numBytes, out contentType);
+        }
+        catch (Exception ex)
+        {
+            numBytes = 0;
+            contentType = null;
+            ReportCallbackFailure(ex);
+            return IntPtr.Zero;
+        }
+    }
+
     //FLUENT EVENT HANDLER REGISTRATION
     public event EventHandler<Point> WindowLocationChanged;
 
@@ -28,8 +87,15 @@ public partial class PhotinoWindow
     /// <param name="top">Position from top in pixels</param>
     internal void OnLocationChanged(int left, int top)
     {
-        var location = new Point(left, top);
-        WindowLocationChanged?.Invoke(this, location);
+        try
+        {
+            var location = new Point(left, top);
+            WindowLocationChanged?.Invoke(this, location);
+        }
+        catch (Exception ex)
+        {
+            ReportCallbackFailure(ex);
+        }
     }
 
     public event EventHandler<Size> WindowSizeChanged;
@@ -51,8 +117,15 @@ public partial class PhotinoWindow
     /// </summary>
     internal void OnSizeChanged(int width, int height)
     {
-        var size = new Size(width, height);
-        WindowSizeChanged?.Invoke(this, size);
+        try
+        {
+            var size = new Size(width, height);
+            WindowSizeChanged?.Invoke(this, size);
+        }
+        catch (Exception ex)
+        {
+            ReportCallbackFailure(ex);
+        }
     }
 
     public event EventHandler WindowFocusIn;
@@ -73,10 +146,7 @@ public partial class PhotinoWindow
     /// <summary>
     /// Invokes registered user-defined handler methods when the native window focuses in.
     /// </summary>
-    internal void OnFocusIn()
-    {
-        WindowFocusIn?.Invoke(this, EventArgs.Empty);
-    }
+    internal void OnFocusIn() => GuardCallback(() => WindowFocusIn?.Invoke(this, EventArgs.Empty));
 
     public event EventHandler WindowMaximized;
 
@@ -96,10 +166,7 @@ public partial class PhotinoWindow
     /// <summary>
     /// Invokes registered user-defined handler methods when the native window is maximized.
     /// </summary>
-    internal void OnMaximized()
-    {
-        WindowMaximized?.Invoke(this, EventArgs.Empty);
-    }
+    internal void OnMaximized() => GuardCallback(() => WindowMaximized?.Invoke(this, EventArgs.Empty));
 
     public event EventHandler WindowRestored;
     /// <summary>
@@ -118,10 +185,7 @@ public partial class PhotinoWindow
     /// <summary>
     /// Invokes registered user-defined handler methods when the native window is restored.
     /// </summary>
-    internal void OnRestored()
-    {
-        WindowRestored?.Invoke(this, EventArgs.Empty);
-    }
+    internal void OnRestored() => GuardCallback(() => WindowRestored?.Invoke(this, EventArgs.Empty));
 
     public event EventHandler WindowFocusOut;
 
@@ -141,10 +205,7 @@ public partial class PhotinoWindow
     /// <summary>
     /// Invokes registered user-defined handler methods when the native window focuses out.
     /// </summary>
-    internal void OnFocusOut()
-    {
-        WindowFocusOut?.Invoke(this, EventArgs.Empty);
-    }
+    internal void OnFocusOut() => GuardCallback(() => WindowFocusOut?.Invoke(this, EventArgs.Empty));
 
     public event EventHandler WindowMinimized;
 
@@ -164,10 +225,7 @@ public partial class PhotinoWindow
     /// <summary>
     /// Invokes registered user-defined handler methods when the native window is minimized.
     /// </summary>
-    internal void OnMinimized()
-    {
-        WindowMinimized?.Invoke(this, EventArgs.Empty);
-    }
+    internal void OnMinimized() => GuardCallback(() => WindowMinimized?.Invoke(this, EventArgs.Empty));
 
     /// <summary>Raised for a web message. Use WebMessageReceivedWithOrigin when the sender matters.</summary>
     public event EventHandler<string> WebMessageReceived;
@@ -203,13 +261,20 @@ public partial class PhotinoWindow
     /// </summary>
     internal void OnWebMessageReceived(string message)
     {
-        var handler = WebMessageReceivedWithOrigin;
-        if (handler != null)
+        try
         {
-            var source = Marshal.PtrToStringUTF8(Photino_GetCurrentWebMessageSource_v1());
-            handler(this, new PhotinoWebMessageReceivedEventArgs(message, source));
+            var handler = WebMessageReceivedWithOrigin;
+            if (handler != null)
+            {
+                var source = Marshal.PtrToStringUTF8(Photino_GetCurrentWebMessageSource_v1());
+                handler(this, new PhotinoWebMessageReceivedEventArgs(message, source));
+            }
+            WebMessageReceived?.Invoke(this, message);
         }
-        WebMessageReceived?.Invoke(this, message);
+        catch (Exception ex)
+        {
+            ReportCallbackFailure(ex);
+        }
     }
 
     public delegate bool NetClosingDelegate(object sender, EventArgs e);
@@ -235,12 +300,20 @@ public partial class PhotinoWindow
     /// </summary>
     internal byte OnWindowClosing()
     {
-        var handlers = WindowClosing;
-        bool cancel = false;
-        if (handlers != null)
-            foreach (NetClosingDelegate handler in handlers.GetInvocationList())
-                cancel |= handler(this, EventArgs.Empty);
-        return (byte)(cancel ? 1 : 0);
+        try
+        {
+            var handlers = WindowClosing;
+            bool cancel = false;
+            if (handlers != null)
+                foreach (NetClosingDelegate handler in handlers.GetInvocationList())
+                    cancel |= handler(this, EventArgs.Empty);
+            return (byte)(cancel ? 1 : 0);
+        }
+        catch (Exception ex)
+        {
+            ReportCallbackFailure(ex);
+            return 1;
+        }
     }
 
     public event EventHandler WindowCreating;
@@ -293,7 +366,23 @@ public partial class PhotinoWindow
     //NOTE: There is 1 callback from C++ to C# which is automatically registered. The .NET callback appropriate for the custom scheme is handled in OnCustomScheme().
 
     public delegate Stream NetCustomSchemeDelegate(object sender, string scheme, string url, out string contentType);
-    internal Dictionary<string, NetCustomSchemeDelegate> CustomSchemes = new Dictionary<string, NetCustomSchemeDelegate>();
+    private int _maxCustomSchemeResponseBytes = 64 * 1024 * 1024;
+
+    /// <summary>Maximum bytes per custom resource, including non-seekable responses. Defaults to 64 MiB.</summary>
+    public int MaxCustomSchemeResponseBytes
+    {
+        get => _maxCustomSchemeResponseBytes;
+        set
+        {
+            ThrowIfClosed();
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _maxCustomSchemeResponseBytes = value;
+        }
+    }
+
+    private readonly object _schemeLock = new();
+    private readonly Dictionary<string, NetCustomSchemeDelegate> _customSchemes = new(StringComparer.OrdinalIgnoreCase);
+    private bool _schemesFrozen;
 
     /// <summary>
     /// Registers user-defined custom schemes (other than 'http', 'https' and 'file') and handler methods to receive callbacks
@@ -317,25 +406,48 @@ public partial class PhotinoWindow
         if (handler == null)
             throw new ArgumentException("A handler (method) with a signature matching NetCustomSchemeDelegate must be supplied.");
 
+        ThrowIfClosed();
+        if (!Uri.CheckSchemeName(scheme)) throw new ArgumentException("Invalid URL scheme.", nameof(scheme));
         scheme = scheme.ToLowerInvariant();
 
-        if (CustomSchemes.TryGetValue(scheme, out var existing))
-            CustomSchemes[scheme] = existing + handler;
+        if (_nativeInstance != IntPtr.Zero)
+            Invoke(() => AddSchemeHandler(scheme, handler, true));
         else
-        {
-            if (_nativeInstance == IntPtr.Zero && CustomSchemes.Count >= 16)
-                throw new ApplicationException("No more than 16 custom schemes can be set prior to initialization.");
-
-            if (_nativeInstance != IntPtr.Zero)
-            {
-                if (IsMacOsPlatform)
-                    throw new InvalidOperationException("Register new URL schemes before creating the macOS window.");
-                Invoke(() => Photino_AddCustomSchemeName(_nativeInstance, scheme));
-            }
-            CustomSchemes.Add(scheme, handler);
-        }
+            AddSchemeHandler(scheme, handler, false);
 
         return this;
+    }
+
+    private void AddSchemeHandler(string scheme, NetCustomSchemeDelegate handler, bool running)
+    {
+        lock (_schemeLock)
+        {
+            ThrowIfClosed();
+            if (!running && (_schemesFrozen || _nativeInstance != IntPtr.Zero))
+                throw new InvalidOperationException("Window creation is in progress. Register schemes in WindowCreating or after WindowCreated.");
+
+            if (_customSchemes.TryGetValue(scheme, out var existing))
+            {
+                _customSchemes[scheme] = existing + handler;
+                return;
+            }
+
+            if (!running && _customSchemes.Count >= _startupParameters.CustomSchemeNames.Length)
+                throw new ApplicationException("No more than 16 custom schemes can be set prior to initialization.");
+            if (running && IsMacOsPlatform) throw new InvalidOperationException("Register new URL schemes before creating the macOS window.");
+
+            _customSchemes.Add(scheme, handler);
+            if (!running) return;
+            try
+            {
+                Photino_AddCustomSchemeName(_nativeInstance, scheme);
+            }
+            catch
+            {
+                _customSchemes.Remove(scheme);
+                throw;
+            }
+        }
     }
 
     /// <summary>
@@ -361,8 +473,11 @@ public partial class PhotinoWindow
 
         var scheme = url.Substring(0, colonPos).ToLowerInvariant();
 
-        if (!CustomSchemes.TryGetValue(scheme, out var handlers))
-            throw new ApplicationException($"A handler for the custom scheme '{scheme}' has not been registered.");
+        ThrowIfClosed();
+        NetCustomSchemeDelegate handlers;
+        lock (_schemeLock)
+            if (!_customSchemes.TryGetValue(scheme, out handlers))
+                throw new ApplicationException($"A handler for the custom scheme '{scheme}' has not been registered.");
 
         Stream responseStream = null;
         contentType = null;
@@ -379,17 +494,47 @@ public partial class PhotinoWindow
             return IntPtr.Zero;
         }
 
-        // Read the stream into memory and serve the bytes
-        // In the future, it would be possible to pass the stream through into C++
-        using (responseStream)
-        using (var ms = new MemoryStream())
+        var limit = MaxCustomSchemeResponseBytes;
+        var buffer = IntPtr.Zero;
+        numBytes = 0;
+        try
         {
-            responseStream.CopyTo(ms);
+            using (responseStream)
+            {
+                if (responseStream.CanSeek && responseStream.Length - responseStream.Position > limit)
+                    throw new InvalidDataException($"Custom resource exceeds the {limit} byte limit.");
 
-            numBytes = (int)ms.Position;
-            var buffer = Marshal.AllocCoTaskMem(Math.Max(numBytes, 1));
-            Marshal.Copy(ms.GetBuffer(), 0, buffer, numBytes);
-            return buffer;
+                // Grow the native response directly so large streams need no second full-size copy.
+                var chunk = new byte[Math.Min(81920, limit)];
+                var capacity = 0;
+                while (true)
+                {
+                    var remaining = limit - numBytes;
+                    var count = responseStream.Read(chunk, 0, remaining < chunk.Length ? remaining + 1 : chunk.Length);
+                    if (count == 0) break;
+                    if (count < 0 || count > remaining || count > chunk.Length)
+                        throw new InvalidDataException($"Invalid custom resource read or response exceeds the {limit} byte limit.");
+
+                    if (numBytes + count > capacity)
+                    {
+                        capacity = (int)Math.Min(limit, Math.Max(numBytes + count, capacity * 2L));
+                        buffer = buffer == IntPtr.Zero ? Marshal.AllocCoTaskMem(capacity) : Marshal.ReAllocCoTaskMem(buffer, capacity);
+                    }
+
+                    Marshal.Copy(chunk, 0, IntPtr.Add(buffer, numBytes), count);
+                    numBytes += count;
+                }
+            }
+
+            // A non-null pointer distinguishes a zero-byte response from a missing resource.
+            return buffer == IntPtr.Zero ? Marshal.AllocCoTaskMem(1) : buffer;
+        }
+        catch
+        {
+            Marshal.FreeCoTaskMem(buffer);
+            numBytes = 0;
+            contentType = null;
+            throw;
         }
     }
 }

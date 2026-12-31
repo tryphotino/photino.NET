@@ -27,8 +27,16 @@ public partial class PhotinoWindow
 
     private IntPtr HandleWebObjectCall(IntPtr source, IntPtr request)
     {
-        var result = DispatchWebObjectCall(Marshal.PtrToStringUTF8(source), Marshal.PtrToStringUTF8(request));
-        return Marshal.StringToCoTaskMemUTF8(result);
+        try
+        {
+            var result = DispatchWebObjectCall(Marshal.PtrToStringUTF8(source), Marshal.PtrToStringUTF8(request));
+            return Marshal.StringToCoTaskMemUTF8(result);
+        }
+        catch (Exception ex)
+        {
+            ReportCallbackFailure(ex);
+            return IntPtr.Zero;
+        }
     }
 
     internal string DispatchWebObjectCall(string source, string request) => _webObjects.DispatchWebObjectCall(source, request);

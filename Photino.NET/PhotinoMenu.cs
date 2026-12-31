@@ -162,7 +162,7 @@ public sealed class PhotinoMenu
         catch (Exception ex)
         {
             // Managed exceptions cannot unwind through a native menu callback.
-            Console.Error.WriteLine(ex);
+            PhotinoWindow.WriteCallbackError(ex);
         }
     }
 

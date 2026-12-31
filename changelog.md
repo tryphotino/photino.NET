@@ -2,6 +2,12 @@
 
 ## 5.0.0-alpha.3
 
+- Native callback failures now raise `CallbackFailed`. A failed close handler cancels closing. Startup errors retain their original cause, and default logs omit application content.
+- Window creation rejects recursion, includes schemes registered in `WindowCreating` and validates final settings. Closed windows reject configuration changes.
+- Async messages and dialogs run inline on the owning thread. Cancellation can prevent queued calls from starting. Native dialogs remain modal.
+- Custom scheme registration is synchronized. Responses default to a 64 MiB limit per request, configurable with `MaxCustomSchemeResponseBytes`.
+- Embedded icons use independent temporary files cleaned up on replacement or close. Missing monitors and invalid dialog filters now produce explicit errors.
+
 - Linux and macOS windows now release native resources on close and reject dispatch after shutdown. Use the matching Photino.Native build for lifecycle support and startup diagnostics.
 - SetWidth, SetHeight and SetSize now take effect at startup without requiring SetUseOsDefaultSize(false). Explicitly enabling OS sizing still overrides the requested dimensions.
 - Added .NET 10 and 11 support alongside .NET 8 and 9 and updated Photino.Native to 5.0.0-alpha.3.
