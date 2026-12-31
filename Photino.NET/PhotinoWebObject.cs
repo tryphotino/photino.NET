@@ -20,7 +20,7 @@ public partial class PhotinoWindow
     {
         if (_nativeInstance != IntPtr.Zero || _closed || Environment.CurrentManagedThreadId != _managedThreadId)
             throw new InvalidOperationException("Register web objects on the window thread before opening the window.");
-        _webObjects.Register(origin, name, configure, jsonOptions);
+        _webObjects.Register(origin, name, configure, jsonOptions, ReportCallbackFailure);
         _webObjectCallback ??= HandleWebObjectCall;
         return this;
     }

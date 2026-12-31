@@ -65,6 +65,7 @@ public partial class PhotinoWindow
     [ThreadStatic] private static List<PhotinoWindow> _windowsOnThread;
     private IntPtr _dispatchHandle;
     private InvokeCallback _childCleanup;
+    private readonly Dictionary<AutoFillCompletion, TaskCompletionSource> _pendingAutoFill = new();
     private static readonly Lazy<bool> _hasUnixLifetime = new(HasUnixLifetime);
     private readonly Stack<WindowsDispatch> _availableDispatches = new();
     private volatile bool _closed;
@@ -2371,6 +2372,23 @@ public partial class PhotinoWindow
         return this;
     }
 
+    /// <summary>Opts into a separate Windows WebView2 data folder for a stable application identifier.</summary>
+    /// <remarks>Call before startup. This replaces the current folder without moving existing data. Other platforms ignore this option.</remarks>
+    public PhotinoWindow SetWindowsBrowserProfile(string applicationId)
+    {
+        ThrowIfClosed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicationId);
+        if (IsWindowsPlatform) TemporaryFilesPath = WindowsBrowserProfilePath(applicationId);
+        return this;
+    }
+
+    internal static string WindowsBrowserProfilePath(string applicationId)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(applicationId);
+        var folder = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Photino.Profiles", folder);
+    }
+
     /// <summary>
     /// Sets the local path to store temp files for browser control.
     /// Default is the user's AppDataLocal folder.
@@ -2543,12 +2561,79 @@ public partial class PhotinoWindow
         {
             if (_nativeInstance == IntPtr.Zero)
                 throw new InvalidOperationException("The window must be initialized before clearing browser autofill.");
-            Invoke(() => Photino_ClearBrowserAutoFill(_nativeInstance));
+            Invoke(() => BeginAutoFillClear(null));
         }
         else
             Log("ClearBrowserAutoFill is only supported on the Windows platform");
 
         return this;
+    }
+
+    /// <summary>Completes when WebView2 finishes clearing autofill and saved passwords. Requires a matching Windows native build.</summary>
+    public async Task ClearBrowserAutoFillAsync()
+    {
+        ThrowIfClosed();
+        if (!IsWindowsPlatform) throw new PlatformNotSupportedException("Clearing browser autofill requires Windows.");
+        if (_nativeInstance == IntPtr.Zero) throw new InvalidOperationException("Initialize the window before clearing browser autofill.");
+
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Invoke(() => BeginAutoFillClear(completion));
+        await completion.Task;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void AutoFillCompletion(int result);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int Photino_ClearBrowserAutoFill_win32_v1(IntPtr instance, AutoFillCompletion callback);
+
+    private void BeginAutoFillClear(TaskCompletionSource completion)
+    {
+        try
+        {
+            StartAutoFillRequest(completion, callback => Photino_ClearBrowserAutoFill_win32_v1(_nativeInstance, callback));
+        }
+        catch (EntryPointNotFoundException) when (completion == null)
+        {
+            // Published native builds only support the original fire-and-forget operation.
+            Photino_ClearBrowserAutoFill(_nativeInstance);
+        }
+    }
+
+    internal void StartAutoFillRequest(TaskCompletionSource completion, Func<AutoFillCompletion, int> start)
+    {
+        AutoFillCompletion callback = null;
+        callback = result => GuardCallback(() =>
+        {
+            if (!_pendingAutoFill.Remove(callback)) return;
+            var error = Marshal.GetExceptionForHR(result, new IntPtr(-1));
+            if (error == null)
+                completion?.TrySetResult();
+            else if (completion != null)
+                completion.TrySetException(error);
+            else
+                ReportCallbackFailure(error);
+        });
+
+        // Keep each delegate alive until WebView2 reports completion or native shutdown disables callbacks.
+        _pendingAutoFill.Add(callback, completion);
+        try
+        {
+            var result = start(callback);
+            if (result < 0) callback(result);
+        }
+        catch
+        {
+            _pendingAutoFill.Remove(callback);
+            throw;
+        }
+    }
+
+    internal void FinishAutoFillShutdown()
+    {
+        foreach (var completion in _pendingAutoFill.Values)
+            completion?.TrySetException(new ObjectDisposedException(nameof(PhotinoWindow)));
+        _pendingAutoFill.Clear();
     }
 
     /// <summary>
@@ -2781,6 +2866,7 @@ public partial class PhotinoWindow
         _nativeInstance = IntPtr.Zero;
         // Older AppKit builds release the NSWindow on close and cannot safely run their destructor again.
         if (!IsMacOsPlatform || _hasUnixLifetime.Value) Photino_dtor(instance);
+        FinishAutoFillShutdown();
         GC.KeepAlive(_childCleanup);
         _childCleanup = null;
     }

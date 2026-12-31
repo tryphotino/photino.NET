@@ -200,6 +200,61 @@ public class StabilityTests
     }
 
     [TestMethod]
+    public void WindowsProfileIsolationRequiresExplicitSelection()
+    {
+        var window = new PhotinoWindow();
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var original = OperatingSystem.IsWindows() ? Path.Combine(root, "Photino") : null;
+        Assert.AreEqual(original, window.TemporaryFilesPath);
+        Assert.IsTrue(window.GrantBrowserPermissions);
+        Assert.IsTrue(window.MediaStreamEnabled);
+        Assert.IsFalse(window.IgnoreCertificateErrorsEnabled);
+        var first = PhotinoWindow.WindowsBrowserProfilePath("../first");
+        Assert.AreEqual(Path.Combine(root, "Photino.Profiles"), Path.GetDirectoryName(first));
+        Assert.AreNotEqual(first, PhotinoWindow.WindowsBrowserProfilePath("second"));
+        window.SetWindowsBrowserProfile("../first");
+        Assert.AreEqual(OperatingSystem.IsWindows() ? first : original, window.TemporaryFilesPath);
+        window.SetTemporaryFilesPath(root);
+        Assert.AreEqual(root, window.TemporaryFilesPath);
+        Assert.ThrowsExactly<ArgumentException>(() => window.SetWindowsBrowserProfile(" "));
+    }
+
+    [TestMethod]
+    public async Task AutoFillReportsImmediateAndDeferredFailuresAndIgnoresDuplicateCallbacks()
+    {
+        var window = new PhotinoWindow();
+        const int invalidArgument = unchecked((int)0x80070057);
+        var immediate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.StartAutoFillRequest(immediate, _ => invalidArgument);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => immediate.Task);
+
+        PhotinoWindow.AutoFillCompletion finish = null;
+        List<Exception> errors = [];
+        window.CallbackFailed += (_, error) => errors.Add(error);
+        window.StartAutoFillRequest(null, callback =>
+        {
+            finish = callback;
+            return 0;
+        });
+        Assert.AreEqual(0, errors.Count);
+        finish(invalidArgument);
+        finish(invalidArgument);
+        Assert.AreEqual(1, errors.Count);
+        Assert.AreEqual(invalidArgument, errors[0].HResult);
+    }
+
+    [TestMethod]
+    public async Task AutoFillShutdownSettlesOutstandingRequests()
+    {
+        var window = new PhotinoWindow();
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.StartAutoFillRequest(completion, _ => 0);
+        Assert.IsFalse(completion.Task.IsCompleted);
+        window.FinishAutoFillShutdown();
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => completion.Task);
+    }
+
+    [TestMethod]
     public void MissingMonitorHasExplicitFailure() =>
         Assert.ThrowsExactly<InvalidOperationException>(() => PhotinoWindow.RequireMainMonitor([]));
 

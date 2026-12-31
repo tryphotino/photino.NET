@@ -26,6 +26,29 @@ public class WebObjectTests
     }
 
     [TestMethod]
+    public void HandlerFailuresAreReportedLocallyAndSanitizedForTheCaller()
+    {
+        var window = new PhotinoWindow();
+        var failure = new InvalidOperationException("private details");
+        List<Exception> errors = [];
+        window.CallbackFailed += (_, error) => errors.Add(error);
+        window.RegisterWebObject(Origin, "store", api =>
+        {
+            api.Method<int, int, int>("add", (_, _) => throw failure);
+            api.Command<int, int>("save", (_, _) => throw failure);
+        });
+
+        window.DispatchWebObjectCall(Origin.AbsoluteUri, Call.Replace("2,3", "false,3"));
+        window.DispatchWebObjectCall("https://other.test", Call);
+        window.DispatchWebObjectCall(Origin.AbsoluteUri, "{");
+        Assert.AreEqual(0, errors.Count);
+        foreach (var request in new[] { Call, Call.Replace("add", "save") })
+            Assert.AreEqual("""{"error":"Object call failed"}""", window.DispatchWebObjectCall(Origin.AbsoluteUri, request));
+        Assert.AreEqual(2, errors.Count);
+        Assert.IsTrue(errors.All(error => ReferenceEquals(error, failure)));
+    }
+
+    [TestMethod]
     public void RegistrationIsExplicitAndImmutable()
     {
         var window = new PhotinoWindow();

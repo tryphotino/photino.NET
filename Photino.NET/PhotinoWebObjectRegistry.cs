@@ -10,42 +10,79 @@ public sealed class PhotinoWebObject
     private readonly JsonSerializerOptions _json;
     private bool _sealed;
 
-    internal PhotinoWebObject(JsonSerializerOptions options) => _json = options;
+    private readonly Action<Exception> _reportFailure;
+
+    internal PhotinoWebObject(JsonSerializerOptions options, Action<Exception> reportFailure)
+    {
+        _json = options;
+        _reportFailure = reportFailure;
+    }
+
+    private JsonNode InvokeHandler(Func<JsonNode> invoke)
+    {
+        try
+        {
+            return invoke();
+        }
+        catch (Exception error)
+        {
+            _reportFailure?.Invoke(error);
+            throw;
+        }
+    }
 
     /// <summary>Registers a synchronous method with no arguments.</summary>
     public void Method<TResult>(string name, Func<TResult> method)
     {
         RequireSynchronous(method, typeof(TResult));
-        Add(name, 0, args => JsonSerializer.SerializeToNode(method(), _json));
+        Add(name, 0, _ => InvokeHandler(() => JsonSerializer.SerializeToNode(method(), _json)));
     }
 
     /// <summary>Registers a synchronous method with one JSON argument.</summary>
     public void Method<T, TResult>(string name, Func<T, TResult> method)
     {
         RequireSynchronous(method, typeof(TResult));
-        Add(name, 1, args => JsonSerializer.SerializeToNode(method(args[0].Deserialize<T>(_json)), _json));
+        Add(name, 1, args =>
+        {
+            var value = args[0].Deserialize<T>(_json);
+            return InvokeHandler(() => JsonSerializer.SerializeToNode(method(value), _json));
+        });
     }
 
     /// <summary>Registers a synchronous method with two JSON arguments.</summary>
     public void Method<T1, T2, TResult>(string name, Func<T1, T2, TResult> method)
     {
         RequireSynchronous(method, typeof(TResult));
-        Add(name, 2, args => JsonSerializer.SerializeToNode(
-            method(args[0].Deserialize<T1>(_json), args[1].Deserialize<T2>(_json)), _json));
+        Add(name, 2, args =>
+        {
+            var first = args[0].Deserialize<T1>(_json);
+            var second = args[1].Deserialize<T2>(_json);
+            return InvokeHandler(() => JsonSerializer.SerializeToNode(method(first, second), _json));
+        });
     }
+
+    private JsonNode InvokeCommand(Action command) => InvokeHandler(() =>
+    {
+        command();
+        return null;
+    });
 
     /// <summary>Registers a synchronous command with no return value.</summary>
     public void Command(string name, Action method)
     {
         RequireSynchronous(method, typeof(void));
-        Add(name, 0, args => { method(); return null; });
+        Add(name, 0, _ => InvokeCommand(method));
     }
 
     /// <summary>Registers a synchronous command with one JSON argument.</summary>
     public void Command<T>(string name, Action<T> method)
     {
         RequireSynchronous(method, typeof(void));
-        Add(name, 1, args => { method(args[0].Deserialize<T>(_json)); return null; });
+        Add(name, 1, args =>
+        {
+            var value = args[0].Deserialize<T>(_json);
+            return InvokeCommand(() => method(value));
+        });
     }
 
     /// <summary>Registers a synchronous command with two JSON arguments.</summary>
@@ -54,8 +91,9 @@ public sealed class PhotinoWebObject
         RequireSynchronous(method, typeof(void));
         Add(name, 2, args =>
         {
-            method(args[0].Deserialize<T1>(_json), args[1].Deserialize<T2>(_json));
-            return null;
+            var first = args[0].Deserialize<T1>(_json);
+            var second = args[1].Deserialize<T2>(_json);
+            return InvokeCommand(() => method(first, second));
         });
     }
 
@@ -86,7 +124,7 @@ internal sealed class PhotinoWebObjectRegistry
 {
     private readonly Dictionary<(Uri Origin, string Name), PhotinoWebObject> _webObjects = new();
 
-    internal void Register(Uri origin, string name, Action<PhotinoWebObject> configure, JsonSerializerOptions jsonOptions)
+    internal void Register(Uri origin, string name, Action<PhotinoWebObject> configure, JsonSerializerOptions jsonOptions, Action<Exception> reportFailure = null)
     {
         ArgumentNullException.ThrowIfNull(origin);
         ArgumentNullException.ThrowIfNull(configure);
@@ -95,7 +133,7 @@ internal sealed class PhotinoWebObjectRegistry
             origin.AbsolutePath != "/" || origin.Query.Length != 0 || origin.Fragment.Length != 0)
             throw new ArgumentException("Specify an absolute origin with a host and no path, query, credentials, or fragment.", nameof(origin));
         if (name == "then") throw new ArgumentException("JavaScript reserves then for promises.", nameof(name));
-        var api = new PhotinoWebObject(jsonOptions ?? JsonSerializerOptions.Default);
+        var api = new PhotinoWebObject(jsonOptions ?? JsonSerializerOptions.Default, reportFailure);
         configure(api);
         api.Seal();
         _webObjects.Add((origin, name), api);
