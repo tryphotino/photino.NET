@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.0-alpha.3
+
+- Added .NET 10 and 11 support alongside .NET 8 and 9 and updated Photino.Native to 5.0.0-alpha.3.
+
 ## 4.1.0
 
 - Added `PhotinoMenu` for JSON-defined Windows, Linux and macOS menus. Install it in the main window’s `WindowCreated` handler. Use `Add`, `Remove`, and `SetEnabled` on the UI thread to update the menu. Call `Uninstall` to remove custom menus (tryphotino/photino.Native#42, tryphotino/photino.Native#43, tryphotino/photino.Native#44).

@@ -3,10 +3,9 @@
 	<PropertyGroup>
 		<Authors>TryPhotino</Authors>
 		<Company>TryPhotino</Company>
-		<Description>.NET 8/9 app that opens native OS windows hosting web UI on Windows, Mac, and Linux (without Blazor support)</Description>
-		<GenerateNuspecDependsOn>$(GenerateNuspecDependsOn);SetPackageVersion</GenerateNuspecDependsOn>
+		<Description>.NET 8, 9, 10 and 11 app that opens native OS windows hosting web UI on Windows, Mac, and Linux (without Blazor support)</Description>
 		<GeneratePackageOnBuild>false</GeneratePackageOnBuild>
-		<PackageDescription>.NET 8/9 app that opens native OS windows hosting web UI on Windows, Mac, and Linux (without Blazor support)</PackageDescription>
+		<PackageDescription>.NET 8, 9, 10 and 11 app that opens native OS windows hosting web UI on Windows, Mac, and Linux (without Blazor support)</PackageDescription>
 		<PackageId>Photino.NET</PackageId>
 		<PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
 		<Product>Photino.NET</Product>
@@ -25,21 +24,16 @@
 	</PropertyGroup>
 
 	<PropertyGroup>
-		<TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+		<TargetFrameworks>net8.0;net9.0;net10.0;net11.0</TargetFrameworks>
 		<ImplicitUsings>true</ImplicitUsings>
 		<LangVersion>latest</LangVersion>
 		<OutputType>Library</OutputType>
 		<IsPackable>true</IsPackable>
-		<PhotinoNativeVersion Condition="'$(PhotinoNativeVersion)' == ''">4.1.0</PhotinoNativeVersion>
+		<PhotinoNativeVersion Condition="'$(PhotinoNativeVersion)' == ''">5.0.0-alpha.3</PhotinoNativeVersion>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<Copyright>Copyright (C) 2025</Copyright>
 	</PropertyGroup>
 
-	<Target Name="SetPackageVersion" DependsOnTargets="Build">
-		<PropertyGroup>
-			<PackageVersion>$(Version)</PackageVersion>
-		</PropertyGroup>
-	</Target>
 
   <ItemGroup>
     <Content Include="wwwroot/photino-objects.js" Pack="true" PackagePath="assets/"

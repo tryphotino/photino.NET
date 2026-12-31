@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
+    <Authors>TryPhotino</Authors>
+    <Description>Host packaged web content in Android WebView with Photino messaging and origin-scoped .NET object calls.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/tryphotino/photino.NET</PackageProjectUrl>
     <SupportedOSPlatformVersion>23</SupportedOSPlatformVersion>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>

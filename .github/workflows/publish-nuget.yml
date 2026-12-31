@@ -1,0 +1,23 @@
+name: Publish Photino 5 alpha 3
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: photino-nuget
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify the tested release bundle
+        run: |
+          curl -fsSL --retry 3 https://github.com/tryphotino/photino.NET/releases/download/v5.0.0-alpha.3/Photino-5.0.0-alpha.3.zip -o release.zip
+          echo '9c14118e7eb5c3c46e53e14344e182d258e9cf4997365ba5152be5ff994c35ab  release.zip' | sha256sum --check
+          unzip release.zip
+      - name: Publish in dependency order
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          for package in Photino.Native.5.0.0-alpha.3 Photino.NET.5.0.0-alpha.3 Photino.Blazor.5.0.0-alpha.3; do
+            dotnet nuget push "$package.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+          done
