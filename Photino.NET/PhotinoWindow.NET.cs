@@ -62,6 +62,7 @@ public partial class PhotinoWindow
     [ThreadStatic] private static bool _messageLoopIsStarted;
     [ThreadStatic] private static List<PhotinoWindow> _windowsOnThread;
     private IntPtr _dispatchHandle;
+    private readonly Stack<WindowsDispatch> _availableDispatches = new();
     private volatile bool _closed;
 
     //READ ONLY PROPERTIES
@@ -1483,6 +1484,38 @@ public partial class PhotinoWindow
     //CAN ALSO BE CALLED AFTER INITIALIZATION TO SET VALUES
     //ONE OF THESE 3 METHODS *MUST* BE CALLED PRIOR TO CALLING WAITFORCLOSE() OR CREATECHILDWINDOW()
 
+    // Each delegate marshalled to native code needs a reverse P/Invoke thunk.
+    // Reuse it only after synchronous dispatch returns, including for nested calls.
+    private sealed class WindowsDispatch
+    {
+        public WindowsDispatch() => Callback = Run;
+
+        public InvokeCallback Callback { get; }
+        public Action Work { get; set; }
+
+        private void Run() => Work();
+    }
+
+    private void InvokeOnWindows(Action dispatch)
+    {
+        WindowsDispatch slot;
+        lock (_availableDispatches)
+            slot = _availableDispatches.TryPop(out var available) ? available : new WindowsDispatch();
+
+        try
+        {
+            slot.Work = dispatch;
+            if (Photino_InvokeWindow_win32_v1(_dispatchHandle, _nativeInstance, slot.Callback) == 0)
+                throw new ObjectDisposedException(nameof(PhotinoWindow));
+        }
+        finally
+        {
+            slot.Work = null;
+            lock (_availableDispatches)
+                _availableDispatches.Push(slot);
+        }
+    }
+
     /// <summary>
     /// Dispatches an Action to the UI thread if called from another thread.
     /// </summary>
@@ -1513,10 +1546,7 @@ public partial class PhotinoWindow
                 catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
             }
             if (IsWindowsPlatform)
-            {
-                if (Photino_InvokeWindow_win32_v1(_dispatchHandle, _nativeInstance, Dispatch) == 0)
-                    throw new ObjectDisposedException(nameof(PhotinoWindow));
-            }
+                InvokeOnWindows(Dispatch);
             else
                 Photino_Invoke(_nativeInstance, Dispatch);
             failure?.Throw();
@@ -2575,6 +2605,20 @@ public partial class PhotinoWindow
         _dispatchHandle = IntPtr.Zero;
         _nativeInstance = IntPtr.Zero;
         Photino_dtor(instance);
+    }
+
+    /// <summary>
+    /// Requests keyboard focus for this window, restoring it if minimized.
+    /// </summary>
+    /// <remarks>
+    /// Call after window creation, for example when browser sign-in completes.
+    /// The desktop may decline a request to bring a background application forward.
+    /// </remarks>
+    public void FocusWindow()
+    {
+        ObjectDisposedException.ThrowIf(_closed, this);
+        if (_nativeInstance == IntPtr.Zero) throw new InvalidOperationException("Create the window before requesting focus.");
+        Invoke(() => Photino_Focus(_nativeInstance));
     }
 
     /// <summary>
