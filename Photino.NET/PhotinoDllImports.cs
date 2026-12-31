@@ -9,6 +9,10 @@ public partial class PhotinoWindow
 {
     private const string DLL_NAME = "Photino.Native";
 
+    [LibraryImport(DLL_NAME, StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = new Type[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static partial void Photino_ShowStartupWarning(string title, string message);
+
     [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr Photino_GetCurrentWebMessageSource_v1();
 
