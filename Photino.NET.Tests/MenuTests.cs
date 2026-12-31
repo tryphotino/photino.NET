@@ -43,6 +43,7 @@ public class MenuTests
         Assert.ThrowsExactly<InvalidOperationException>(() => menu.Add("open", """{"separator":true}"""));
         Assert.ThrowsExactly<JsonException>(() => menu.Add(null, """{"separator":true}"""));
         Assert.ThrowsExactly<KeyNotFoundException>(() => menu.SetEnabled("missing", false));
+        Assert.ThrowsExactly<JsonException>(() => menu.Add("recent", """{"id":"bad","title":"hidden\u0000suffix"}"""));
         Assert.AreEqual(original, menu.ToJson());
     }
 }

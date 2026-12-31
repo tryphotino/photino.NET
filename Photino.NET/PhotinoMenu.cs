@@ -5,13 +5,14 @@ using System.Text.Json.Nodes;
 namespace Photino.NET;
 
 /// <summary>
-/// Defines an application menu. Install it from the main window's WindowCreated handler on macOS.
+/// Defines an application menu. Install it from the main window's WindowCreated handler.
 /// Use the UI thread for changes to an installed menu.
 /// </summary>
 public sealed class PhotinoMenu
 {
     private static readonly MenuAction _dispatch = Dispatch;
-    private static PhotinoMenu _installed;
+    [ThreadStatic] private static PhotinoMenu _installed;
+    private int _ownerThread;
     private JsonArray _items;
 
     /// <summary>
@@ -32,22 +33,28 @@ public sealed class PhotinoMenu
     /// <summary>Replaces the application's custom menus while preserving the standard macOS menu.</summary>
     public void Install()
     {
-        if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException("Native application menus require macOS.");
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
+            throw new PlatformNotSupportedException("Native menus require macOS, Windows or Linux.");
+        VerifyAccess();
         Apply(_items);
+        ReleaseInstalledMenu();
+        _ownerThread = Environment.CurrentManagedThreadId;
         _installed = this;
     }
 
     /// <summary>Removes this menu's entries and releases its command handlers from the application.</summary>
     public void Uninstall()
     {
+        VerifyAccess();
         if (_installed != this) return;
         Apply([]);
-        _installed = null;
+        ReleaseInstalledMenu();
     }
 
     /// <summary>Appends an item to a submenu. Pass null as the parent ID to add a top-level menu.</summary>
     public void Add(string parentId, string itemJson)
     {
+        VerifyAccess();
         var updated = _items.DeepClone().AsArray();
         var target = parentId == null ? updated : Find(updated, parentId)["items"] as JsonArray;
         if (target == null) throw new InvalidOperationException("A command cannot contain other items.");
@@ -58,6 +65,7 @@ public sealed class PhotinoMenu
     /// <summary>Removes an item and its descendants.</summary>
     public void Remove(string id)
     {
+        VerifyAccess();
         var updated = _items.DeepClone().AsArray();
         var item = Find(updated, id);
         item.Parent.AsArray().Remove(item);
@@ -67,9 +75,22 @@ public sealed class PhotinoMenu
     /// <summary>Enables or disables a menu item.</summary>
     public void SetEnabled(string id, bool enabled)
     {
+        VerifyAccess();
         var updated = _items.DeepClone().AsArray();
         Find(updated, id)["enabled"] = enabled;
         Commit(updated);
+    }
+
+    private static void ReleaseInstalledMenu()
+    {
+        if (_installed != null) _installed._ownerThread = 0;
+        _installed = null;
+    }
+
+    private void VerifyAccess()
+    {
+        if (_ownerThread != 0 && _ownerThread != Environment.CurrentManagedThreadId)
+            throw new InvalidOperationException("Use the window's Invoke method to change an installed menu from another thread.");
     }
 
     private void Commit(JsonArray updated)
@@ -93,7 +114,7 @@ public sealed class PhotinoMenu
             var id = item["id"]?.GetValue<string>();
             var title = item["title"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(id) || id.Contains('\0') || !ids.Add(id)) throw new JsonException("Menu IDs must be nonempty and unique.");
-            if (string.IsNullOrWhiteSpace(title)) throw new JsonException("Menu items require a title.");
+            if (string.IsNullOrWhiteSpace(title) || title.Contains('\0')) throw new JsonException("Menu items require a title without null characters.");
             if (item.ContainsKey("enabled") && item["enabled"]?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
                 throw new JsonException("Enabled must be a Boolean.");
 
@@ -120,25 +141,36 @@ public sealed class PhotinoMenu
 
     private static void Apply(JsonArray items)
     {
-        if (Photino_SetMenu_mac(items.ToJsonString(), _dispatch) == 0)
-            throw new InvalidOperationException("Install a valid menu on the macOS main thread after window creation.");
+        var json = items.ToJsonString();
+        var result = OperatingSystem.IsMacOS() ? Photino_SetMenu_mac(json, _dispatch) : Photino_SetMenu(json, _dispatch);
+        if (result == 0) throw new InvalidOperationException("Install a valid menu on the main UI thread after window creation.");
     }
 
     private static void Dispatch(string id)
     {
+        // Window-scoped menus release their managed owner when the main window closes.
+        if (id == null)
+        {
+            ReleaseInstalledMenu();
+            return;
+        }
+
         try
         {
             _installed?.Command?.Invoke(id);
         }
         catch (Exception ex)
         {
-            // Managed exceptions cannot unwind through AppKit's target-action callback.
+            // Managed exceptions cannot unwind through a native menu callback.
             Console.Error.WriteLine(ex);
         }
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void MenuAction([MarshalAs(UnmanagedType.LPUTF8Str)] string id);
+
+    [DllImport("Photino.Native", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int Photino_SetMenu([MarshalAs(UnmanagedType.LPUTF8Str)] string json, MenuAction callback);
 
     [DllImport("Photino.Native", CallingConvention = CallingConvention.Cdecl)]
     private static extern int Photino_SetMenu_mac([MarshalAs(UnmanagedType.LPUTF8Str)] string json, MenuAction callback);
