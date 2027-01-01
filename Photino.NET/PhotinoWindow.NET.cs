@@ -56,6 +56,8 @@ public partial class PhotinoWindow
     //Pointers to the type and instance.
     private static IntPtr _nativeType = IntPtr.Zero;
     private IntPtr _nativeInstance;
+    private InputDialogCallback _inputDialogCallback;
+    private EventHandler<InputDialogEventArgs> _inputDialogHandlers;
     private string _singleInstanceName;
     private string _duplicateMessage;
     private readonly int _managedThreadId;
@@ -2864,6 +2866,8 @@ public partial class PhotinoWindow
                 else if (IsMacOsPlatform && !_hasUnixLifetime.Value)
                     Photino_register_mac();
 
+                if (_inputDialogHandlers != null && !HasNativeExport(nameof(Photino_SetInputDialogHandler_v1)))
+                    throw new PlatformNotSupportedException("Input dialog interception requires a newer Photino.Native library.");
                 if (_webObjectCallback != null)
                     Photino_SetWebObjectHandler_v1(IntPtr.Zero, null); // Check the native ABI before allocating the window.
                 Invoke(() => _nativeInstance = _browserProfileKey != null && !IsWindowsPlatform
@@ -2876,6 +2880,7 @@ public partial class PhotinoWindow
                     var detail = !IsWindowsPlatform && _hasUnixLifetime.Value ? Marshal.PtrToStringUTF8(Photino_GetStartupError_v1()) : null;
                     throw new InvalidOperationException(detail ?? "Photino.Native rejected the window initialization parameters.");
                 }
+                if (_inputDialogHandlers != null) ConfigureInputDialogs(true);
                 if (_webObjectCallback != null)
                     Photino_SetWebObjectHandler_v1(_nativeInstance, _webObjectCallback);
                 if (IsWindowsPlatform)

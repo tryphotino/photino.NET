@@ -5,6 +5,86 @@ namespace Photino.NET;
 
 public partial class PhotinoWindow
 {
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate DialogAnswer InputDialogCallback(DialogKind kind, IntPtr message, IntPtr initial, out IntPtr response);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int Photino_SetInputDialogHandler_v1(IntPtr instance, InputDialogCallback callback);
+
+    /// <summary>Raised synchronously for JavaScript alert, confirm and prompt requests from any frame. Treat the supplied text as untrusted.</summary>
+    /// <remarks>On Windows, subscribe before opening the window. WebView2 applies changes to interception when the next document loads.</remarks>
+    public event EventHandler<InputDialogEventArgs> InputDialogRequested
+    {
+        add => ChangeInputDialogHandlers(current => current + value);
+        remove => ChangeInputDialogHandlers(current => current - value);
+    }
+
+    public EventHandler<InputDialogEventArgs> InputDialogRequestedHandler
+    {
+        get => _inputDialogHandlers;
+        set => ChangeInputDialogHandlers(_ => value);
+    }
+
+    public PhotinoWindow RegisterInputDialogRequestedHandler(EventHandler<InputDialogEventArgs> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        InputDialogRequested += handler;
+        return this;
+    }
+
+    private void ChangeInputDialogHandlers(Func<EventHandler<InputDialogEventArgs>, EventHandler<InputDialogEventArgs>> change)
+    {
+        void Change()
+        {
+            var handlers = change(_inputDialogHandlers);
+            if (!_closed && _nativeInstance != IntPtr.Zero && (_inputDialogHandlers == null) != (handlers == null))
+                ConfigureInputDialogs(handlers != null);
+
+            _inputDialogHandlers = handlers;
+        }
+
+        if (_nativeInstance == IntPtr.Zero || _closed) Change();
+        else Invoke(Change);
+    }
+
+    private void ConfigureInputDialogs(bool enabled)
+    {
+        _inputDialogCallback ??= DispatchInputDialog;
+        if (WithNativeFeature(() => Photino_SetInputDialogHandler_v1(_nativeInstance, enabled ? _inputDialogCallback : null)) == 0)
+            throw new InvalidOperationException("The web view could not change input dialog interception.");
+    }
+
+    internal DialogAnswer DispatchInputDialog(DialogKind kind, IntPtr message, IntPtr initial, out IntPtr response)
+    {
+        response = IntPtr.Zero;
+        var handlers = _inputDialogHandlers;
+        if (_closed || handlers == null) return DialogAnswer.Unhandled;
+
+        try
+        {
+            var text = Marshal.PtrToStringAuto(message);
+            var args = kind switch
+            {
+                DialogKind.Alert => new InputDialogEventArgs(this, text),
+                DialogKind.Confirm => new ConfirmInputDialogEventArgs(this, text),
+                DialogKind.Prompt => new PromptInputDialogEventArgs(this, text, Marshal.PtrToStringAuto(initial)),
+                _ => null
+            };
+            if (args == null) return DialogAnswer.Unhandled;
+
+            handlers(this, args);
+            if (args is PromptInputDialogEventArgs prompt && args.Answer == DialogAnswer.Accept)
+                response = Marshal.StringToCoTaskMemAuto(prompt.Input);
+
+            return args.Answer;
+        }
+        catch (Exception error)
+        {
+            ReportCallbackFailure(error);
+            return DialogAnswer.Unhandled;
+        }
+    }
+
     /// <summary>Reports synchronous application exceptions captured at a native callback boundary.</summary>
     public event EventHandler<Exception> CallbackFailed;
 

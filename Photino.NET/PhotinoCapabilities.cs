@@ -32,7 +32,8 @@ public sealed class PhotinoCapabilities
         Menus = 1 << 11,
         Autoplay = 1 << 12,
         Notifications = 1 << 13,
-        WindowFocus = 1 << 14
+        WindowFocus = 1 << 14,
+        InputDialogs = 1 << 15
     }
 
     private readonly Feature _features;
@@ -55,6 +56,7 @@ public sealed class PhotinoCapabilities
     public bool SupportsBrowserAutoFillClearing => Has(Feature.AutoFill);
 
     public bool SupportsWebObjects => Has(Feature.WebObjects);
+    public bool SupportsInputDialogInterception => Has(Feature.InputDialogs);
     public bool SupportsBrowserProfiles => Has(Feature.Profiles);
     public bool SupportsApplicationIcon => Has(Feature.ApplicationIcon);
 
@@ -85,6 +87,7 @@ public sealed class PhotinoCapabilities
         if ((!windows && !linux && !mac) || !has("Photino_ctor")) return new(Feature.None);
 
         var flags = Feature.None;
+        if (has("Photino_SetInputDialogHandler_v1")) flags |= Feature.InputDialogs;
         var milestone2 = has("Photino_SetTransparent_v1");
         if (milestone2 || (linux && has("Photino_SetTransparentEnabled"))) flags |= Feature.RuntimeTransparency;
         if ((windows || milestone2) && has("Photino_SetZoomEnabled")) flags |= Feature.UserZoom;

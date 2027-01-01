@@ -4,6 +4,7 @@
 
 *Unreleased*
 
+- Added `InputDialogRequested`, `RegisterInputDialogRequestedHandler` and `Capabilities.SupportsInputDialogInterception` for JavaScript alerts, confirmations and prompts. On Windows, unhandled requests use native fallback dialogs while subscribed.
 - Check `PhotinoWindow.PlatformCapabilities` before startup or read `window.Capabilities` for a live window. For example, check `SupportsRuntimeTransparency` before calling `SetTransparent`. Support is independent of enabled settings and permissions. Read a fresh snapshot after browser startup or display changes. Older native libraries report estimated support from available exports.
 - Added this changelog to Solution Items in Visual Studio.
 - Call `SetBrowserProfile(applicationId)` before startup to opt into a persistent profile on Windows, Linux or macOS 14 and later. Children inherit the selection. The Windows path matches `SetWindowsBrowserProfile`. Existing data stays in place. Linux uses separate storage for different certificate policies.
