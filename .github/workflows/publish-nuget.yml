@@ -1,4 +1,4 @@
-name: Publish Photino 5 alpha 5
+name: Publish Photino 5 alpha 6
 on: workflow_dispatch
 permissions:
   contents: read
@@ -11,13 +11,13 @@ jobs:
     steps:
       - name: Verify the tested release bundle
         run: |
-          curl -fsSL --retry 3 https://github.com/tryphotino/photino.NET/releases/download/v5.0.0-alpha.5/Photino-5.0.0-alpha.5.zip -o release.zip
-          echo 'f634e8a60cdbae5a7f990da023c85423a27707a9ba6bdc5366efccde06040dc4  release.zip' | sha256sum --check
+          curl -fsSL --retry 3 https://github.com/tryphotino/photino.NET/releases/download/v5.0.0-alpha.6/Photino-5.0.0-alpha.6.zip -o release.zip
+          echo 'a986a47d17f1ad290f7bd36bb2e553f2a9523bb149ed3b96b37b6628ef988362  release.zip' | sha256sum --check
           unzip release.zip
       - name: Publish in dependency order
         env:
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
-          for package in Photino.Native.5.0.0-alpha.5 Photino.NET.5.0.0-alpha.5; do
+          for package in Photino.Native.5.0.0-alpha.6 Photino.NET.5.0.0-alpha.6; do
             dotnet nuget push "$package.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
           done
