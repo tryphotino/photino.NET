@@ -1167,10 +1167,6 @@ public partial class PhotinoWindow
             ArgumentNullException.ThrowIfNull(value);
             if (Title != value)
             {
-                // Due to Linux/Gtk platform limitations, the window title has to be no more than 31 chars
-                if (value.Length > 31 && IsLinuxPlatform)
-                    value = value[..31];
-
                 if (_nativeInstance == IntPtr.Zero)
                     _startupParameters.Title = value;
                 else
@@ -2100,15 +2096,9 @@ public partial class PhotinoWindow
     }
 
     /// <summary>
-    /// Sets whether ShowNotification() can be called.
+    /// Configures native notifications before window creation. Enabled by default.
     /// </summary>
-    /// <remarks>
-    /// Only available on Windows.
-    /// </remarks>
-    /// <exception cref="ApplicationException">
-    /// Thrown if platform is not Windows.
-    /// </exception>
-    /// <param name="enable"></param>
+    /// <param name="enable">When false, SendNotification skips delivery.</param>
     /// <returns>Returns the current <see cref="PhotinoWindow"/> instance.</returns>
     public PhotinoWindow SetNotificationsEnabled(bool enable)
     {
@@ -2998,6 +2988,7 @@ public partial class PhotinoWindow
         Log(".SendNotification()");
         if (_nativeInstance == IntPtr.Zero)
             throw new ApplicationException("SendNotification cannot be called until after the Photino window is initialized.");
+        if (!_startupParameters.NotificationsEnabled) return;
         Invoke(() => Photino_ShowNotification(_nativeInstance, title, body));
     }
 

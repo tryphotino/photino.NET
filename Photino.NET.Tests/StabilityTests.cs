@@ -255,6 +255,27 @@ public class StabilityTests
     }
 
     [TestMethod]
+    public void DesktopDefaultsAndExplicitSettingsRemainIndependent()
+    {
+        var window = new PhotinoWindow();
+        Assert.IsTrue(window.ZoomEnabled);
+        Assert.IsTrue(window.MediaAutoplayEnabled);
+        Assert.IsTrue(window.NotificationsEnabled);
+
+        const string title = "Photino window title longer than thirty-one characters ✓ — 日本語";
+        window.SetTitle(title).SetZoomEnabled(false).SetZoom(125).SetMediaAutoplayEnabled(false).SetNotificationsEnabled(false);
+        Assert.AreEqual(title, window.Title);
+        Assert.IsFalse(window.ZoomEnabled);
+        Assert.AreEqual(125, window.Zoom);
+        Assert.IsFalse(window.MediaAutoplayEnabled);
+        Assert.IsFalse(window.NotificationsEnabled);
+        Assert.IsTrue(window.MediaStreamEnabled);
+        Assert.IsTrue(window.GrantBrowserPermissions);
+        window.SetZoomEnabled(true);
+        Assert.AreEqual(125, window.Zoom);
+    }
+
+    [TestMethod]
     public void MissingMonitorHasExplicitFailure() =>
         Assert.ThrowsExactly<InvalidOperationException>(() => PhotinoWindow.RequireMainMonitor([]));
 

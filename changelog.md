@@ -2,6 +2,8 @@
 
 ## 5.0.0-alpha.3
 
+- Linux window titles retain the full Unicode string. Disabled native notifications skip delivery on all desktop platforms.
+
 - Use `SetWindowsBrowserProfile(applicationId)` to select a separate WebView2 folder. Existing defaults and explicit path settings remain available. No browser data is migrated.
 - On Windows, `ClearBrowserAutoFillAsync()` awaits completion with a matching native build. The fluent method reports failures through `CallbackFailed` when supported and retains its original behavior with older native builds.
 - Desktop web object handler failures raise `CallbackFailed` locally. JavaScript continues to receive a generic error.
