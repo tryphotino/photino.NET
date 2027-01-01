@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0.0-alpha.6
+
+*Alpha preview*
+
+- Updated Photino.Native to 5.0.0-alpha.6 for smaller Windows, Linux and macOS runtime files. The managed API is unchanged.
+
 ## 5.0.0-alpha.5
 
 *Alpha preview*
