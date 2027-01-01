@@ -10,6 +10,9 @@ public partial class PhotinoWindow
     private const string DLL_NAME = "Photino.Native";
 
     [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern PhotinoCapabilities.Feature Photino_GetCapabilities_v1(IntPtr instance);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr Photino_ctor_profile_v1(ref PhotinoNativeParameters parameters, [MarshalAs(UnmanagedType.LPUTF8Str)] string profileKey);
 
     [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]

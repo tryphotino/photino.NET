@@ -70,6 +70,7 @@ public partial class PhotinoWindow
     private bool _hasMacApplicationIcon;
     private readonly Dictionary<AutoFillCompletion, TaskCompletionSource> _pendingAutoFill = new();
     private static readonly Lazy<bool> _hasUnixLifetime = new(HasUnixLifetime);
+    private static readonly Lazy<PhotinoCapabilities> _platformCapabilities = new(DiscoverPlatformCapabilities);
     private readonly Stack<WindowsDispatch> _availableDispatches = new();
     private volatile bool _closed;
     private bool _creating;
@@ -137,6 +138,40 @@ public partial class PhotinoWindow
             }
             else
                 throw new PlatformNotSupportedException($"{nameof(WindowHandle)} is only supported on Windows.");
+        }
+    }
+
+    /// <summary>Backend support before creating a window. No browser or native window is created by this query.</summary>
+    public static PhotinoCapabilities PlatformCapabilities => _platformCapabilities.Value;
+
+    /// <summary>Returns a snapshot of feature support. Before creation this returns PlatformCapabilities.</summary>
+    /// <remarks>Once open, the window checks the desktop and browser runtime on its UI thread. Query again after the browser is ready or the display changes.</remarks>
+    public PhotinoCapabilities Capabilities
+    {
+        get
+        {
+            ThrowIfClosed();
+            var platform = PlatformCapabilities;
+            if (_nativeInstance == IntPtr.Zero || !platform.SupportsLiveQuery) return platform;
+            return ReadWindowValue(instance => new PhotinoCapabilities(Photino_GetCapabilities_v1(instance), true));
+        }
+    }
+
+    private static PhotinoCapabilities DiscoverPlatformCapabilities()
+    {
+        if (!NativeLibrary.TryLoad(DLL_NAME, typeof(PhotinoWindow).Assembly, null, out var library)) return new(PhotinoCapabilities.Feature.None);
+        try
+        {
+            bool HasExport(string name) => NativeLibrary.TryGetExport(library, name, out _);
+            if (HasExport(nameof(Photino_GetCapabilities_v1))) return new(Photino_GetCapabilities_v1(IntPtr.Zero), true);
+
+            var platform = IsWindowsPlatform ? OSPlatform.Windows : IsLinuxPlatform ? OSPlatform.Linux : IsMacOsPlatform ? OSPlatform.OSX : default;
+            var macMajor = OperatingSystem.IsMacOSVersionAtLeast(14) ? 14 : OperatingSystem.IsMacOSVersionAtLeast(11) ? 11 : 0;
+            return PhotinoCapabilities.FromLegacyExports(platform, HasExport, macMajor);
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
         }
     }
 

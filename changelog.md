@@ -4,6 +4,8 @@
 
 *Unreleased*
 
+- Check `PhotinoWindow.PlatformCapabilities` before startup or read `window.Capabilities` for a live window. For example, check `SupportsRuntimeTransparency` before calling `SetTransparent`. Support is independent of enabled settings and permissions. Read a fresh snapshot after browser startup or display changes. Older native libraries report estimated support from available exports.
+- Added this changelog to Solution Items in Visual Studio.
 - Call `SetBrowserProfile(applicationId)` before startup to opt into a persistent profile on Windows, Linux or macOS 14 and later. Children inherit the selection. The Windows path matches `SetWindowsBrowserProfile`. Existing data stays in place. Linux uses separate storage for different certificate policies.
 - Check `PhotinoWindow.SupportsBrowserProfiles` and `PhotinoWindow.SupportsBrowserAutoFillClearing` for backend support. `TryClearBrowserAutoFillAsync()` returns false when selective clearing is unavailable, including on WebKit. Existing clearing methods retain their behavior.
 - With an updated native build, `SetSmoothScrollingEnabled(false)` on macOS requests immediate CSS scrolling. Trackpad momentum and explicit JavaScript animations remain under system and page control.
