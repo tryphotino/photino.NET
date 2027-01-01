@@ -2,7 +2,7 @@
 
 ## 5.0.0-alpha.4
 
-*Unreleased*
+*Alpha preview*
 
 - Added `InputDialogRequested`, `RegisterInputDialogRequestedHandler` and `Capabilities.SupportsInputDialogInterception` for JavaScript alerts, confirmations and prompts. On Windows, unhandled requests use native fallback dialogs while subscribed.
 - Check `PhotinoWindow.PlatformCapabilities` before startup or read `window.Capabilities` for a live window. For example, check `SupportsRuntimeTransparency` before calling `SetTransparent`. Support is independent of enabled settings and permissions. Read a fresh snapshot after browser startup or display changes. Older native libraries report estimated support from available exports.
