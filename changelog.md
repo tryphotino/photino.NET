@@ -2,6 +2,9 @@
 
 ## 5.0.0-alpha.3
 
+- Read the current backing scale with `DisplayScaleFactor` and the borrowed HWND, GtkWindow* or NSWindow* with `NativeWindowHandle`. Use the handle on the UI thread only while the window is open. Existing `WindowHandle` and `ScreenDpi` behavior is unchanged.
+- With matching native builds, toggle transparency on supported Windows and macOS desktops. Use a transparent HTML background. Set the macOS Dock icon with `SetMacApplicationIcon(path)` or pass null to restore the bundle icon.
+
 - Linux window titles retain the full Unicode string. Disabled native notifications skip delivery on all desktop platforms.
 
 - Use `SetWindowsBrowserProfile(applicationId)` to select a separate WebView2 folder. Existing defaults and explicit path settings remain available. No browser data is migrated.

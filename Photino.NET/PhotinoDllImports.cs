@@ -9,6 +9,18 @@ public partial class PhotinoWindow
 {
     private const string DLL_NAME = "Photino.Native";
 
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr Photino_NativeWindowHandle_v1(IntPtr instance);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern double Photino_DisplayScaleFactor_v1(IntPtr instance);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int Photino_SetTransparent_v1(IntPtr instance, int enabled);
+
+    [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int Photino_SetApplicationIcon_mac_v1([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
     [LibraryImport(DLL_NAME, StringMarshalling = StringMarshalling.Utf8)]
     [UnmanagedCallConv(CallConvs = new Type[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
     private static partial void Photino_ShowStartupWarning(string title, string message);

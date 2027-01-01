@@ -65,6 +65,8 @@ public partial class PhotinoWindow
     [ThreadStatic] private static List<PhotinoWindow> _windowsOnThread;
     private IntPtr _dispatchHandle;
     private InvokeCallback _childCleanup;
+    private string _macApplicationIcon;
+    private bool _hasMacApplicationIcon;
     private readonly Dictionary<AutoFillCompletion, TaskCompletionSource> _pendingAutoFill = new();
     private static readonly Lazy<bool> _hasUnixLifetime = new(HasUnixLifetime);
     private readonly Stack<WindowsDispatch> _availableDispatches = new();
@@ -134,6 +136,42 @@ public partial class PhotinoWindow
             }
             else
                 throw new PlatformNotSupportedException($"{nameof(WindowHandle)} is only supported on Windows.");
+        }
+    }
+
+    /// <summary>Borrowed HWND on Windows, GtkWindow* on Linux or NSWindow* on macOS.</summary>
+    /// <remarks>Use only on the window thread while the window is open. Do not release the native object. The Linux pointer is not an X11 or Wayland identifier.</remarks>
+    public IntPtr NativeWindowHandle => ReadWindowValue(instance =>
+    {
+        var handle = IsWindowsPlatform ? Photino_getHwnd_win32(instance) : Photino_NativeWindowHandle_v1(instance);
+        return handle != IntPtr.Zero ? handle : throw new ObjectDisposedException(nameof(PhotinoWindow));
+    });
+
+    /// <summary>Current window backing pixels per logical unit. A value of 1 means 100% scale. GTK 3 reports integer scale factors.</summary>
+    public double DisplayScaleFactor => ReadWindowValue(instance =>
+    {
+        var scale = IsWindowsPlatform ? Photino_GetScreenDpi(instance) / 96d : Photino_DisplayScaleFactor_v1(instance);
+        return scale > 0 && double.IsFinite(scale) ? scale : throw new InvalidOperationException("Display scale is unavailable.");
+    });
+
+    private T ReadWindowValue<T>(Func<IntPtr, T> read)
+    {
+        ThrowIfClosed();
+        if (_nativeInstance == IntPtr.Zero) throw new InvalidOperationException("Create the window before reading native window information.");
+        T result = default;
+        Invoke(() => result = WithNativeFeature(() => read(_nativeInstance)));
+        return result;
+    }
+
+    private static T WithNativeFeature<T>(Func<T> call)
+    {
+        try
+        {
+            return call();
+        }
+        catch (EntryPointNotFoundException error)
+        {
+            throw new PlatformNotSupportedException("This operation requires a newer Photino.Native library.", error);
         }
     }
 
@@ -286,9 +324,7 @@ public partial class PhotinoWindow
     /// WebView2 on Windows can only be fully transparent or fully opaque.
     /// By default, this is set to false.
     /// </summary>
-    /// <exception cref="ApplicationException">
-    /// On Windows, thrown if trying to set value after native window is initalized.
-    /// </exception>
+    /// <exception cref="PlatformNotSupportedException">The native runtime cannot change transparency for this window.</exception>
     public bool Transparent
     {
         get
@@ -307,16 +343,14 @@ public partial class PhotinoWindow
             {
                 if (_nativeInstance == IntPtr.Zero)
                     _startupParameters.Transparent = value;
+                else if (IsLinuxPlatform)
+                    Invoke(() => Photino_SetTransparentEnabled(_nativeInstance, value));
                 else
-                {
-                    if (IsWindowsPlatform)
-                        throw new ApplicationException("Transparent can only be set on Windows before the native window is instantiated.");
-                    else
+                    Invoke(() =>
                     {
-                        Log($"Invoking Photino_SetTransparentEnabled({value})");
-                        Invoke(() => Photino_SetTransparentEnabled(_nativeInstance, value));
-                    }
-                }
+                        if (WithNativeFeature(() => Photino_SetTransparent_v1(_nativeInstance, value ? 1 : 0)) == 0)
+                            throw new PlatformNotSupportedException("Window transparency is unavailable on this desktop or browser runtime.");
+                    });
             }
         }
     }
@@ -734,6 +768,30 @@ public partial class PhotinoWindow
                 ApplyIcon(value, null);
             }
         }
+    }
+
+    /// <summary>Sets the application-wide macOS Dock icon. Pass null to restore the bundle icon. Other platforms ignore this option.</summary>
+    /// <remarks>Independent of IconFile. Before startup the image is loaded when the window is created.</remarks>
+    public PhotinoWindow SetMacApplicationIcon(string iconFile)
+    {
+        ThrowIfClosed();
+        if (!IsMacOsPlatform) return this;
+        var path = iconFile == null ? null : Path.GetFullPath(iconFile, AppContext.BaseDirectory);
+        if (path != null && !File.Exists(path)) throw new FileNotFoundException("Application icon not found.", path);
+        if (_nativeInstance == IntPtr.Zero)
+        {
+            _macApplicationIcon = path;
+            _hasMacApplicationIcon = true;
+        }
+        else
+            Invoke(() => ApplyMacApplicationIcon(path));
+        return this;
+    }
+
+    private static void ApplyMacApplicationIcon(string path)
+    {
+        if (WithNativeFeature(() => Photino_SetApplicationIcon_mac_v1(path)) == 0)
+            throw new InvalidOperationException("AppKit could not apply the application icon.");
     }
 
     private void ApplyIcon(string path, TemporaryIcon icon)
@@ -2740,6 +2798,7 @@ public partial class PhotinoWindow
                     if (_dispatchHandle == IntPtr.Zero) throw new InvalidOperationException("Window closed during initialization.");
                 }
 
+                if (_hasMacApplicationIcon) ApplyMacApplicationIcon(_macApplicationIcon);
                 (_windowsOnThread ??= new()).Add(this);
             }
             catch (Exception ex)

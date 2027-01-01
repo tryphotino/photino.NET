@@ -276,6 +276,35 @@ public class StabilityTests
     }
 
     [TestMethod]
+    public void NativeWindowInformationRequiresAnOpenWindow()
+    {
+        var window = new PhotinoWindow();
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = window.NativeWindowHandle);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = window.DisplayScaleFactor);
+        if (OperatingSystem.IsWindows())
+            Assert.ThrowsExactly<ApplicationException>(() => _ = window.WindowHandle);
+        else
+            Assert.ThrowsExactly<PlatformNotSupportedException>(() => _ = window.WindowHandle);
+    }
+
+    [TestMethod]
+    public void ApplicationIconAndTransparencyAreOptIn()
+    {
+        var window = new PhotinoWindow();
+        var icon = window.IconFile;
+        Assert.IsFalse(window.Transparent);
+        Assert.AreSame(window, window.SetTransparent(true));
+        Assert.IsTrue(window.Transparent);
+        Assert.IsFalse(window.SetTransparent(false).Transparent);
+        Assert.AreSame(window, window.SetMacApplicationIcon(null));
+        if (OperatingSystem.IsMacOS())
+            Assert.ThrowsExactly<FileNotFoundException>(() => window.SetMacApplicationIcon(Guid.NewGuid().ToString()));
+        else
+            Assert.AreSame(window, window.SetMacApplicationIcon("ignored.png"));
+        Assert.AreEqual(icon, window.IconFile);
+    }
+
+    [TestMethod]
     public void MissingMonitorHasExplicitFailure() =>
         Assert.ThrowsExactly<InvalidOperationException>(() => PhotinoWindow.RequireMainMonitor([]));
 
