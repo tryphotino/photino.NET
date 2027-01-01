@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0.0-alpha.5
+
+*Alpha preview*
+
+- Updated Photino.Native to 5.0.0-alpha.5 for Linux window decoration and drag fixes, Windows DPI and lifetime fixes, and macOS fullscreen stability. The managed API is unchanged.
+
 ## 5.0.0-alpha.4
 
 *Alpha preview*

@@ -5,7 +5,7 @@ trigger:
     - master
 
 variables:
-    releaseVersion: 5.0.0-alpha.4
+    releaseVersion: 5.0.0-alpha.5
     buildConfiguration: "Release"
 
 jobs:
