@@ -200,6 +200,53 @@ public class StabilityTests
     }
 
     [TestMethod]
+    public void BrowserProfilesPreserveDefaultsAndWindowsFolderMapping()
+    {
+        var window = new PhotinoWindow();
+        var original = window.TemporaryFilesPath;
+        Assert.IsTrue(window.SmoothScrollingEnabled);
+        Assert.ThrowsExactly<ArgumentException>(() => window.SetBrowserProfile(" "));
+        Assert.AreEqual(original, window.TemporaryFilesPath);
+        if (OperatingSystem.IsMacOS() && !OperatingSystem.IsMacOSVersionAtLeast(14))
+        {
+            Assert.ThrowsExactly<PlatformNotSupportedException>(() => window.SetBrowserProfile("test"));
+            return;
+        }
+
+        const string profile = "../Photino ✓";
+        var key = PhotinoWindow.BrowserProfileKey(profile);
+        Assert.AreEqual(64, key.Length);
+        Assert.IsTrue(key.All(char.IsAsciiHexDigit));
+        Assert.AreNotEqual(key, PhotinoWindow.BrowserProfileKey("other"));
+        Assert.AreEqual(key, Path.GetFileName(PhotinoWindow.WindowsBrowserProfilePath(profile)));
+        Assert.AreSame(window, window.SetBrowserProfile(profile));
+        Assert.AreEqual(OperatingSystem.IsWindows() ? PhotinoWindow.WindowsBrowserProfilePath(profile) : original, window.TemporaryFilesPath);
+        window.SetIgnoreCertificateErrorsEnabled(true);
+        var child = new PhotinoWindow(window);
+        Assert.IsFalse(child.IgnoreCertificateErrorsEnabled);
+        Assert.AreEqual(window.TemporaryFilesPath, child.TemporaryFilesPath);
+        Assert.IsFalse(child.SetSmoothScrollingEnabled(false).SmoothScrollingEnabled);
+        Assert.IsTrue(window.SmoothScrollingEnabled);
+    }
+
+    [TestMethod]
+    public async Task SelectiveAutofillDoesNotSubstituteBroaderClearing()
+    {
+        var window = new PhotinoWindow();
+        if (PhotinoWindow.SupportsBrowserAutoFillClearing)
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => window.TryClearBrowserAutoFillAsync());
+        else
+            Assert.IsFalse(await window.TryClearBrowserAutoFillAsync());
+
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.IsFalse(PhotinoWindow.SupportsBrowserAutoFillClearing);
+            Assert.AreSame(window, window.ClearBrowserAutoFill());
+            await Assert.ThrowsExactlyAsync<PlatformNotSupportedException>(() => window.ClearBrowserAutoFillAsync());
+        }
+    }
+
+    [TestMethod]
     public void WindowsProfileIsolationRequiresExplicitSelection()
     {
         var window = new PhotinoWindow();

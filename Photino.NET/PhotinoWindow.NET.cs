@@ -66,6 +66,7 @@ public partial class PhotinoWindow
     private IntPtr _dispatchHandle;
     private InvokeCallback _childCleanup;
     private string _macApplicationIcon;
+    private string _browserProfileKey;
     private bool _hasMacApplicationIcon;
     private readonly Dictionary<AutoFillCompletion, TaskCompletionSource> _pendingAutoFill = new();
     private static readonly Lazy<bool> _hasUnixLifetime = new(HasUnixLifetime);
@@ -1167,6 +1168,7 @@ public partial class PhotinoWindow
                 if (_nativeInstance != IntPtr.Zero)
                     throw new ApplicationException($"{nameof(tfp)} cannot be changed after Photino Window is initialized");
                 _startupParameters.TemporaryFilesPath = value;
+                if (IsWindowsPlatform) _browserProfileKey = null;
             }
         }
     }
@@ -1611,6 +1613,11 @@ public partial class PhotinoWindow
     public PhotinoWindow(PhotinoWindow parent = null)
     {
         _dotNetParent = parent;
+        if (parent?._browserProfileKey != null)
+        {
+            _browserProfileKey = parent._browserProfileKey;
+            if (IsWindowsPlatform) _startupParameters.TemporaryFilesPath = parent.TemporaryFilesPath;
+        }
         _managedThreadId = Environment.CurrentManagedThreadId;
 
 
@@ -2131,6 +2138,7 @@ public partial class PhotinoWindow
 
     /// <summary>
     /// Sets <see cref="PhotinoWindow.SmoothScrollingEnabled"/> on the browser control at initialization.
+    /// On macOS, disabling smooth scrolling overrides page CSS scroll behavior. Native trackpad momentum is unaffected.
     /// </summary>
     /// <param name="enable"></param>
     /// <returns>Returns the current <see cref="PhotinoWindow"/> instance.</returns>
@@ -2420,6 +2428,27 @@ public partial class PhotinoWindow
         return this;
     }
 
+    /// <summary>Selects a persistent, named browser profile before window creation. Child windows inherit this selection.</summary>
+    /// <remarks>
+    /// Windows uses the same folder as SetWindowsBrowserProfile. Linux separates profiles by certificate policy.
+    /// Requires a matching native library on Linux and macOS, and macOS 14 or newer. No existing data is migrated.
+    /// </remarks>
+    public PhotinoWindow SetBrowserProfile(string applicationId)
+    {
+        ThrowIfClosed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicationId);
+        if (_nativeInstance != IntPtr.Zero) throw new InvalidOperationException("Select a browser profile before window creation.");
+        if (IsMacOsPlatform && !OperatingSystem.IsMacOSVersionAtLeast(14))
+            throw new PlatformNotSupportedException("Named WebKit profiles require macOS 14 or later.");
+
+        if (IsWindowsPlatform) SetWindowsBrowserProfile(applicationId);
+        _browserProfileKey = BrowserProfileKey(applicationId);
+        return this;
+    }
+
+    internal static string BrowserProfileKey(string applicationId) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(applicationId)));
+
     /// <summary>Opts into a separate Windows WebView2 data folder for a stable application identifier.</summary>
     /// <remarks>Call before startup. This replaces the current folder without moving existing data. Other platforms ignore this option.</remarks>
     public PhotinoWindow SetWindowsBrowserProfile(string applicationId)
@@ -2432,8 +2461,7 @@ public partial class PhotinoWindow
 
     internal static string WindowsBrowserProfilePath(string applicationId)
     {
-        var bytes = System.Text.Encoding.UTF8.GetBytes(applicationId);
-        var folder = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        var folder = BrowserProfileKey(applicationId);
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Photino.Profiles", folder);
     }
 
@@ -2617,6 +2645,30 @@ public partial class PhotinoWindow
         return this;
     }
 
+    /// <summary>Whether the installed Photino backend exposes selective, awaitable autofill clearing.</summary>
+    public static bool SupportsBrowserAutoFillClearing => IsWindowsPlatform && HasNativeExport(nameof(Photino_ClearBrowserAutoFill_win32_v1));
+
+    /// <summary>Whether the installed backend can select persistent named profiles.</summary>
+    public static bool SupportsBrowserProfiles => IsWindowsPlatform ||
+        ((IsLinuxPlatform || OperatingSystem.IsMacOSVersionAtLeast(14)) && HasNativeExport(nameof(Photino_ctor_profile_v1)));
+
+    /// <summary>Returns false if selective clearing is unavailable. Never substitutes broader website data removal.</summary>
+    public async Task<bool> TryClearBrowserAutoFillAsync()
+    {
+        ThrowIfClosed();
+        if (!SupportsBrowserAutoFillClearing) return false;
+        try
+        {
+            await ClearBrowserAutoFillAsync();
+            return true;
+        }
+        catch (InvalidCastException error) when (error.HResult == unchecked((int)0x80004002))
+        {
+            // Older WebView2 runtimes may lack the profile interface even with a current native library.
+            return false;
+        }
+    }
+
     /// <summary>Completes when WebView2 finishes clearing autofill and saved passwords. Requires a matching Windows native build.</summary>
     public async Task ClearBrowserAutoFillAsync()
     {
@@ -2779,7 +2831,9 @@ public partial class PhotinoWindow
 
                 if (_webObjectCallback != null)
                     Photino_SetWebObjectHandler_v1(IntPtr.Zero, null); // Check the native ABI before allocating the window.
-                Invoke(() => _nativeInstance = Photino_ctor(ref _startupParameters));
+                Invoke(() => _nativeInstance = _browserProfileKey != null && !IsWindowsPlatform
+                    ? WithNativeFeature(() => Photino_ctor_profile_v1(ref _startupParameters, _browserProfileKey))
+                    : Photino_ctor(ref _startupParameters));
                 if (_nativeInstance == IntPtr.Zero)
                 {
                     if (IsWindowsPlatform)
@@ -2863,12 +2917,14 @@ public partial class PhotinoWindow
     }
 
     // The previously published native package predates cancellable Unix dispatch.
-    private static bool HasUnixLifetime()
+    private static bool HasUnixLifetime() => HasNativeExport(nameof(Photino_BindWindow_unix_v1));
+
+    private static bool HasNativeExport(string name)
     {
-        var library = NativeLibrary.Load(DLL_NAME, typeof(PhotinoWindow).Assembly, null);
+        if (!NativeLibrary.TryLoad(DLL_NAME, typeof(PhotinoWindow).Assembly, null, out var library)) return false;
         try
         {
-            return NativeLibrary.TryGetExport(library, nameof(Photino_BindWindow_unix_v1), out _);
+            return NativeLibrary.TryGetExport(library, name, out _);
         }
         finally
         {

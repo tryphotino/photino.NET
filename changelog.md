@@ -2,6 +2,10 @@
 
 ## 5.0.0-alpha.3
 
+- Call `SetBrowserProfile(applicationId)` before startup to opt into a persistent profile on Windows, Linux or macOS 14 and later. Children inherit the selection. The Windows path matches `SetWindowsBrowserProfile`. Existing data stays in place. Linux uses separate storage for different certificate policies.
+- Check `PhotinoWindow.SupportsBrowserProfiles` and `PhotinoWindow.SupportsBrowserAutoFillClearing` for backend support. `TryClearBrowserAutoFillAsync()` returns false when selective clearing is unavailable, including on WebKit. Existing clearing methods retain their behavior.
+- With an updated native build, `SetSmoothScrollingEnabled(false)` on macOS requests immediate CSS scrolling. Trackpad momentum and explicit JavaScript animations remain under system and page control.
+
 - Read the current backing scale with `DisplayScaleFactor` and the borrowed HWND, GtkWindow* or NSWindow* with `NativeWindowHandle`. Use the handle on the UI thread only while the window is open. Existing `WindowHandle` and `ScreenDpi` behavior is unchanged.
 - With matching native builds, toggle transparency on supported Windows and macOS desktops. Use a transparent HTML background. Set the macOS Dock icon with `SetMacApplicationIcon(path)` or pass null to restore the bundle icon.
 
